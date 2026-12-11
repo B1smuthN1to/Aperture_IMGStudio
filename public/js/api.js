@@ -1,0 +1,232 @@
+/**
+ * AI Image Studio — REST API Client & Session Archive Downloader
+ */
+
+export class ApiError extends Error {
+  constructor({
+    code = "unknown_error",
+    message = "Request failed.",
+    hint = "",
+    status = 0,
+  } = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.hint = hint;
+    this.status = status;
+  }
+}
+
+async function parseErrorResponse(response) {
+  const status = response.status;
+  const contentType = response.headers.get("content-type") || "";
+
+  if (contentType.includes("application/json")) {
+    try {
+      const data = await response.json();
+      if (data && typeof data.error === "object" && data.error !== null) {
+        return new ApiError({
+          code: data.error.code || `http_${status}`,
+          message:
+            data.error.message ||
+            `Server returned HTTP ${status}.`,
+          hint: data.error.hint || "",
+          status: data.error.status || status,
+        });
+      }
+      if (data && typeof data.message === "string") {
+        return new ApiError({
+          code: data.code || `http_${status}`,
+          message: data.message,
+          hint: data.hint || "",
+          status,
+        });
+      }
+    } catch {
+      // Fall through to plain-text handling
+    }
+  }
+
+  let fallbackText = "";
+  try {
+    fallbackText = (await response.text()).trim();
+  } catch {
+    fallbackText = "";
+  }
+
+  return new ApiError({
+    code: `http_${status}`,
+    message:
+      fallbackText && fallbackText.length < 280
+        ? fallbackText
+        : `Request failed with HTTP ${status} (${response.statusText || "Error"}).`,
+    hint:
+      status >= 500
+        ? "Verify that the studio backend server and upstream endpoint are reachable."
+        : "",
+    status,
+  });
+}
+
+async function requestJson(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.headers || {}),
+      },
+      ...options,
+    });
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      throw new ApiError({
+        code: "request_aborted",
+        message: "Request was cancelled.",
+        status: 0,
+      });
+    }
+    throw new ApiError({
+      code: "network_error",
+      message: "Unable to reach the AI Image Studio server.",
+      hint: "Check your local connection and confirm the studio server is running.",
+      status: 0,
+    });
+  }
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  try {
+    return await response.json();
+  } catch {
+    throw new ApiError({
+      code: "invalid_response",
+      message: "Received malformed JSON response from the studio server.",
+      status: response.status,
+    });
+  }
+}
+
+export async function fetchHealth() {
+  return requestJson("/api/health", { method: "GET" });
+}
+
+export async function fetchModels() {
+  return requestJson("/api/models", { method: "GET" });
+}
+
+export async function fetchHistory({ sessionId = "", q = "" } = {}) {
+  const params = new URLSearchParams();
+  if (sessionId) params.set("sessionId", sessionId);
+  if (q) params.set("q", q);
+  const qs = params.toString();
+  return requestJson(qs ? `/api/history?${qs}` : "/api/history", {
+    method: "GET",
+  });
+}
+
+export async function generateImages(payload, { signal } = {}) {
+  return requestJson("/api/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function deleteAllHistory() {
+  return requestJson("/api/history", {
+    method: "DELETE",
+  });
+}
+
+export async function deleteHistoryItem(id) {
+  if (!id) {
+    throw new ApiError({
+      code: "validation_error",
+      message: "Missing history item ID.",
+      status: 400,
+    });
+  }
+  return requestJson(`/api/history/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+function extractFilenameFromDisposition(disposition, fallbackName) {
+  if (!disposition) return fallbackName;
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;\s]+)/i);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      // Fall through
+    }
+  }
+  const asciiMatch = disposition.match(/filename="?([^";]+)"?/i);
+  if (asciiMatch && asciiMatch[1]) {
+    return asciiMatch[1].trim();
+  }
+  return fallbackName;
+}
+
+/**
+ * Fetches and triggers browser download of `/api/history/download?sessionId=...`
+ * without navigating away on 404/500 JSON errors.
+ */
+export async function triggerSessionZipDownload(sessionId) {
+  if (!sessionId) {
+    throw new ApiError({
+      code: "empty_session",
+      message: "No active session identifier available.",
+      status: 400,
+    });
+  }
+
+  const url = `/api/history/download?sessionId=${encodeURIComponent(sessionId)}`;
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/zip, application/json",
+      },
+    });
+  } catch {
+    throw new ApiError({
+      code: "network_error",
+      message: "Unable to connect to the server to download the session archive.",
+      hint: "Verify the studio server is running and try again.",
+      status: 0,
+    });
+  }
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  const blob = await response.blob();
+  const fallbackName = `studio-session-${sessionId}.zip`;
+  const filename = extractFilenameFromDisposition(
+    response.headers.get("content-disposition"),
+    fallbackName
+  );
+
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = blobUrl;
+    anchor.download = filename;
+    anchor.rel = "noopener";
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 15_000);
+  }
+
+  return { filename, sizeBytes: blob.size };
+}

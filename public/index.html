@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>Aperture — AI Image Studio</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f59e0b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='14.31' y1='8' x2='20.05' y2='17.94'/%3E%3Cline x1='9.69' y1='8' x2='21.17' y2='8'/%3E%3Cline x1='7.38' y1='12' x2='13.12' y2='2.06'/%3E%3Cline x1='9.69' y1='16' x2='3.95' y2='6.06'/%3E%3Cline x1='14.31' y1='16' x2='2.83' y2='16'/%3E%3Cline x1='16.62' y1='12' x2='10.88' y2='21.94'/%3E%3C/svg%3E"
+  >
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/styles/layout.css">
+  <link rel="stylesheet" href="/styles/components.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ═══════════════════════════════════════════════════════════════════
+         TOP STUDIO HEADER BAR
+         ═══════════════════════════════════════════════════════════════════ -->
+    <header class="studio-header">
+      <div class="header-brand-cluster">
+        <div class="brand-mark" aria-label="Aperture AI Image Studio">
+          <span class="brand-aperture-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle>
+              <line x1="14.31" y1="8" x2="19.65" y2="17.25"></line>
+              <line x1="9.69" y1="8" x2="20.75" y2="8"></line>
+              <line x1="7.38" y1="12" x2="12.72" y2="2.75"></line>
+              <line x1="9.69" y1="16" x2="4.35" y2="6.75"></line>
+              <line x1="14.31" y1="16" x2="3.25" y2="16"></line>
+              <line x1="16.62" y1="12" x2="11.28" y2="21.25"></line>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-name">APERTURE</span>
+            <span class="brand-sub">OPTICAL STUDIO</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-model-cluster">
+        <div id="provider-tabs" class="provider-tabs" role="group" aria-label="Image generation provider">
+          <button
+            type="button"
+            class="provider-tab is-active"
+            data-provider="gemini"
+            aria-pressed="true"
+          >
+            <span class="provider-dot provider-dot--gemini" aria-hidden="true"></span>
+            <span>Gemini</span>
+          </button>
+          <button
+            type="button"
+            class="provider-tab"
+            data-provider="openai"
+            aria-pressed="false"
+          >
+            <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
+            <span>OpenAI</span>
+          </button>
+        </div>
+
+        <div class="model-picker-wrap">
+          <label for="model-select" class="sr-only">Active generation model</label>
+          <select id="model-select" class="model-select">
+            <option value="gemini-nano-banana-3">Gemini Nano Banana 3</option>
+          </select>
+          <span id="model-tier-badge" class="tier-badge">Flagship</span>
+        </div>
+      </div>
+
+      <div class="header-actions-cluster">
+        <button
+          type="button"
+          id="route-status-pill"
+          class="route-status-pill"
+          data-tone="warning"
+          title="Configure API endpoint routing and authentication tokens"
+        >
+          Direct Gemini · No Key
+        </button>
+
+        <button
+          type="button"
+          id="download-session-btn"
+          class="header-btn"
+          title="Download all images generated in this session (.zip)"
+          disabled
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span class="header-btn-label">Download All</span>
+          <span id="session-count-badge" class="count-badge">0</span>
+        </button>
+
+        <button
+          type="button"
+          id="open-settings-btn"
+          class="icon-btn header-icon-btn"
+          aria-label="Open Studio Settings"
+          aria-haspopup="dialog"
+          aria-controls="settings-modal"
+          title="Routing &amp; API Settings"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          id="toggle-history-btn"
+          class="icon-btn header-icon-btn"
+          aria-label="Toggle History Archive"
+          aria-controls="history-panel"
+          aria-expanded="true"
+          title="Toggle History Archive"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="15" y1="3" x2="15" y2="21"></line>
+            <line x1="18" y1="8" x2="18.01" y2="8"></line>
+            <line x1="18" y1="12" x2="18.01" y2="12"></line>
+            <line x1="18" y1="16" x2="18.01" y2="16"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         MAIN STUDIO BODY (CENTER WORKSPACE + PERSISTENT HISTORY RAIL)
+         ═══════════════════════════════════════════════════════════════════ -->
+    <div class="studio-body">
+      <main class="studio-workspace">
+        <!-- ───────────────────────────────────────────────────────────────
+             1. IMAGE PREVIEW WINDOW (PRIMARY STAGE)
+             ─────────────────────────────────────────────────────────────── -->
+        <section id="preview-stage" class="preview-stage" aria-label="Image Preview Stage">
+          <!-- Stage Header / Optical Toolbar -->
+          <div class="stage-toolbar">
+            <div class="stage-toolbar-left">
+              <div class="zoom-control-group" role="group" aria-label="Zoom controls">
+                <button
+                  type="button"
+                  id="zoom-out-btn"
+                  class="stage-tool-btn"
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  id="zoom-reset-btn"
+                  class="stage-tool-btn zoom-readout-btn"
+                  aria-label="Reset zoom to fit stage"
+                  title="Toggle Fit / 100%"
+                >Fit</button>
+                <button
+                  type="button"
+                  id="zoom-in-btn"
+                  class="stage-tool-btn"
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                id="toggle-checkerboard-btn"
+                class="stage-tool-btn stage-tool-pill"
+                aria-pressed="false"
+                title="Toggle alpha transparency checkerboard backdrop"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                  <path d="M3 12h18"></path>
+                  <path d="M12 3v18"></path>
+                </svg>
+                <span class="tool-btn-text">Alpha Grid</span>
+              </button>
+            </div>
+
+            <div class="stage-toolbar-right">
+              <button
+                type="button"
+                id="use-as-ref-btn"
+                class="stage-tool-btn stage-tool-pill"
+                title="Attach current frame as a Reference Image for editing"
+                disabled
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+                <span class="tool-btn-text">Use as Reference</span>
+              </button>
+
+              <button
+                type="button"
+                id="download-current-btn"
+                class="stage-tool-btn stage-tool-pill"
+                title="Download current preview image"
+                disabled
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span class="tool-btn-text">Download</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Optical Canvas Area -->
+          <div class="preview-canvas-area">
+            <!-- Empty Viewfinder State -->
+            <div id="preview-empty" class="preview-empty">
+              <div class="viewfinder-reticle" aria-hidden="true">
+                <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.35">
+                  <path d="M6 15V8a2 2 0 0 1 2-2h7"></path>
+                  <path d="M33 6h7a2 2 0 0 1 2 2v7"></path>
+                  <path d="M42 33v7a2 2 0 0 1-2 2h-7"></path>
+                  <path d="M15 42H8a2 2 0 0 1-2-2v-7"></path>
+                  <circle cx="24" cy="24" r="7" stroke-dasharray="3 3"></circle>
+                  <line x1="24" y1="13" x2="24" y2="16"></line>
+                  <line x1="24" y1="32" x2="24" y2="35"></line>
+                  <line x1="13" y1="24" x2="16" y2="24"></line>
+                  <line x1="32" y1="24" x2="35" y2="24"></line>
+                </svg>
+              </div>
+              <h2 class="empty-stage-title">Darkroom Stage Ready</h2>
+              <p class="empty-stage-desc">
+                Compose a prompt below or select a persisted frame from the archive. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to expose.
+              </p>
+            </div>
+
+            <!-- Zoomable / Scrollable Image Viewport -->
+            <div id="preview-viewport" class="preview-viewport" hidden>
+              <img id="preview-image" class="preview-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Generated studio frame">
+            </div>
+
+            <!-- Loading / Exposure Shimmer Overlay -->
+            <div id="preview-loading" class="preview-loading" role="status" aria-live="polite" hidden>
+              <div class="loading-shimmer-backdrop" aria-hidden="true"></div>
+              <div class="loading-hud-card">
+                <div class="aperture-spinner" aria-hidden="true"></div>
+                <div class="loading-hud-copy">
+                  <div class="loading-hud-top">
+                    <span class="loading-hud-label">Developing Frame</span>
+                    <span id="preview-elapsed" class="elapsed-timer-pill">0.0s</span>
+                  </div>
+                  <p id="preview-loading-meta" class="loading-hud-meta">Initializing upstream model transport…</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Dismissible Error Banner -->
+            <div id="preview-error" class="preview-error" role="alert" hidden>
+              <div class="preview-error-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="8" x2="12" y2="12"></line>
+                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+              </div>
+              <div class="preview-error-body">
+                <h3 id="preview-error-title" class="preview-error-title">Generation Failed</h3>
+                <p id="preview-error-msg" class="preview-error-msg"></p>
+                <p id="preview-error-hint" class="preview-error-hint" hidden></p>
+              </div>
+              <button
+                type="button"
+                id="dismiss-error-btn"
+                class="icon-btn error-dismiss-btn"
+                aria-label="Dismiss error alert"
+                title="Dismiss"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Multi-Image Batch Filmstrip -->
+          <div id="preview-batch-strip" class="preview-batch-strip" aria-label="Batch frames filmstrip" hidden></div>
+
+          <!-- Frame EXIF / Telemetry Metadata Readout -->
+          <div id="preview-meta-bar" class="preview-meta-bar" aria-live="polite">
+            <span class="meta-placeholder">No active exposure selected</span>
+          </div>
+
+          <!-- Revised Prompt / Model Notes / Google Search Grounding Panel -->
+          <div id="preview-notes-panel" class="preview-notes-panel" hidden></div>
+        </section>
+
+        <!-- ───────────────────────────────────────────────────────────────
+             2. PROMPT & CAPABILITY CONTROLS DOCK
+             ─────────────────────────────────────────────────────────────── -->
+        <section class="controls-dock" aria-label="Prompt and Model Capability Controls">
+          <form id="generation-form" class="generation-form" novalidate>
+            <!-- Selected Model Capability Readout -->
+            <div id="model-description-bar" class="model-description-bar">
+              Latest multimodal image generator &amp; editor with native alpha transparency, 1K–8K resolution, visual thinking, and Google Web/Image Search grounding.
+            </div>
+
+            <!-- Prompt Composer Row -->
+            <div class="prompt-deck">
+              <div class="prompt-field-wrap">
+                <div class="prompt-field-header">
+                  <label for="prompt-input" class="section-micro-label">Prompt Specification</label>
+                  <span id="prompt-char-count" class="mono-readout">0 / 32,000</span>
+                </div>
+                <textarea
+                  id="prompt-input"
+                  class="prompt-textarea"
+                  rows="2"
+                  maxlength="32000"
+                  placeholder="Describe subject, optical lighting, focal length, materials, typography, or edits to attached reference frames…"
+                ></textarea>
+              </div>
+
+              <div class="prompt-submit-wrap">
+                <button type="submit" id="generate-btn" class="generate-btn">
+                  <span class="generate-btn-main">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9.5"></circle>
+                      <circle cx="12" cy="12" r="3.2"></circle>
+                    </svg>
+                    <span class="generate-btn-label">Generate</span>
+                  </span>
+                  <kbd class="kbd-badge">Ctrl+Enter</kbd>
+                </button>
+              </div>
+            </div>
+
+            <!-- Reference Image Upload Strip -->
+            <div id="ref-upload-section" class="ref-upload-section">
+              <div class="ref-section-header">
+                <div class="ref-title-group">
+                  <span class="section-micro-label">Reference Frames</span>
+                  <span id="ref-count-badge" class="mono-badge">0 / 14</span>
+                </div>
+                <button type="button" id="ref-clear-btn" class="text-btn" hidden>Clear All</button>
+              </div>
+
+              <p id="ref-unsupported-note" class="control-muted-note" hidden>
+                Reference image inputs are not supported by this model (text-to-image only).
+              </p>
+
+              <div class="ref-upload-row">
+                <div
+                  id="ref-dropzone"
+                  class="ref-dropzone"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Drop reference images here or browse files"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                  <span class="ref-dropzone-text">Drop PNG / JPEG / WebP or <strong>Browse</strong></span>
+                </div>
+
+                <input
+                  type="file"
+                  id="ref-file-input"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  hidden
+                >
+
+                <div id="ref-list" class="ref-list" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <!-- 5 Dynamic Parameter Control Cards -->
+            <div class="param-grid">
+              <!-- 1. Aspect Ratio -->
+              <div id="aspect-ratio-control-group" class="control-card control-card--ratios">
+                <div class="control-card-header">
+                  <div class="toggle-label-wrap">
+                    <input
+                      type="checkbox"
+                      id="toggle-aspect-ratio"
+                      class="studio-switch"
+                      checked
+                    >
+                    <label for="toggle-aspect-ratio" class="control-card-title">Aspect Ratio</label>
+                  </div>
+                </div>
+                <div
+                  id="aspect-ratio-options"
+                  class="chip-group"
+                  role="group"
+                  aria-label="Aspect Ratio Options"
+                ></div>
+              </div>
+
+              <!-- 2. Resolution -->
+              <div id="resolution-control-group" class="control-card control-card--resolution">
+                <div class="control-card-header">
+                  <div class="toggle-label-wrap">
+                    <input
+                      type="checkbox"
+                      id="toggle-resolution"
+                      class="studio-switch"
+                      checked
+                    >
+                    <label for="toggle-resolution" class="control-card-title">Resolution</label>
+                  </div>
+                  <span id="resolved-dimensions-hint" class="mono-hint">1024×1024</span>
+                </div>
+                <div
+                  id="resolution-options"
+                  class="chip-group"
+                  role="group"
+                  aria-label="Resolution Tier Options"
+                ></div>
+              </div>
+
+              <!-- 3. Thinking Level / Complexity -->
+              <div id="thinking-control-group" class="control-card control-card--thinking">
+                <div class="control-card-header">
+                  <div class="toggle-label-wrap">
+                    <input
+                      type="checkbox"
+                      id="toggle-thinking"
+                      class="studio-switch"
+                      checked
+                    >
+                    <label for="toggle-thinking" class="control-card-title">Thinking Level</label>
+                  </div>
+                </div>
+                <div
+                  id="thinking-options"
+                  class="chip-group"
+                  role="group"
+                  aria-label="Thinking Level Options"
+                ></div>
+              </div>
+
+              <!-- 4. Detected Model Tools -->
+              <div id="tools-control-group" class="control-card control-card--tools">
+                <div class="control-card-header">
+                  <span class="control-card-title">Model Tools</span>
+                  <span class="micro-tag">Detected</span>
+                </div>
+                <div
+                  id="tools-options"
+                  class="chip-group chip-group--tools"
+                  role="group"
+                  aria-label="Auxiliary Model Tools"
+                ></div>
+                <p id="tools-empty-note" class="control-muted-note" hidden>
+                  No auxiliary tools supported by this model
+                </p>
+              </div>
+
+              <!-- 5. Image Count -->
+              <div id="image-count-control-group" class="control-card control-card--count">
+                <div class="control-card-header">
+                  <label for="image-count-input" class="control-card-title">Image Count</label>
+                  <span id="image-count-max-hint" class="mono-hint">Max 4</span>
+                </div>
+                <div class="stepper-control">
+                  <button
+                    type="button"
+                    id="image-count-minus"
+                    class="stepper-btn"
+                    aria-label="Decrease image count"
+                  >−</button>
+                  <input
+                    type="number"
+                    id="image-count-input"
+                    class="stepper-input"
+                    min="1"
+                    max="10"
+                    value="1"
+                    inputmode="numeric"
+                  >
+                  <button
+                    type="button"
+                    id="image-count-plus"
+                    class="stepper-btn"
+                    aria-label="Increase image count"
+                  >+</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </section>
+      </main>
+
+      <!-- ═════════════════════════════════════════════════════════════════
+           PERSISTENT HISTORY ARCHIVE (RIGHT RAIL / MOBILE SLIDE-OVER DRAWER)
+           ═════════════════════════════════════════════════════════════════ -->
+      <aside id="history-panel" class="history-panel" aria-label="Generated Image History">
+        <div class="history-header">
+          <div class="history-title-row">
+            <h2 class="history-title">Archive</h2>
+            <div class="history-header-actions">
+              <button
+                type="button"
+                id="history-download-session-btn"
+                class="mini-btn"
+                title="Download all images from this session as .zip"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>Session .zip</span>
+              </button>
+
+              <button
+                type="button"
+                id="history-clear-all-btn"
+                class="mini-btn mini-btn--danger"
+                title="Delete all persisted history"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+                <span>Clear</span>
+              </button>
+
+              <button
+                type="button"
+                id="close-history-btn"
+                class="icon-btn history-close-btn"
+                aria-label="Close history drawer"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Inline Two-Step Destructive Confirmation Bar -->
+          <div
+            id="history-confirm-bar"
+            class="inline-confirm-bar"
+            role="region"
+            aria-label="Confirm deleting all history"
+            hidden
+          >
+            <p class="inline-confirm-text">Delete all persisted images from disk &amp; archive?</p>
+            <div class="inline-confirm-actions">
+              <button type="button" id="confirm-delete-history-btn" class="btn-danger-sm">
+                Delete All
+              </button>
+              <button type="button" id="cancel-delete-history-btn" class="btn-ghost-sm">
+                Cancel
+              </button>
+            </div>
+          </div>
+
+          <!-- Filter Tabs & Search -->
+          <div class="history-filters">
+            <div class="segmented-filter" role="group" aria-label="History scope filter">
+              <button
+                type="button"
+                id="history-filter-all"
+                class="filter-btn is-active"
+                data-filter="all"
+              >All Saved</button>
+              <button
+                type="button"
+                id="history-filter-session"
+                class="filter-btn"
+                data-filter="session"
+              >This Session</button>
+            </div>
+
+            <div class="search-field-wrap">
+              <label for="history-search-input" class="sr-only">Filter history prompts or models</label>
+              <svg class="search-field-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="history-search-input"
+                class="search-input"
+                placeholder="Filter prompts or models..."
+              >
+            </div>
+
+            <div class="history-meta-row">
+              <span id="history-count-label" class="mono-readout">0 items</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scrollable Gallery List & Empty State -->
+        <div class="history-body">
+          <div id="history-list" class="history-list" role="list"></div>
+          <div id="history-empty" class="history-empty">
+            No images generated yet. Frames you expose are saved automatically across refreshes.
+          </div>
+        </div>
+      </aside>
+      <div class="history-drawer-scrim" aria-hidden="true"></div>
+    </div>
+  </div>
+
+  <!-- ═════════════════════════════════════════════════════════════════════
+       SETTINGS MODAL DIALOG (ROUTING, TRANSPORTS, CREDENTIALS & STORAGE)
+       ═════════════════════════════════════════════════════════════════════ -->
+  <div id="settings-backdrop" class="modal-backdrop" hidden></div>
+
+  <div
+    id="settings-modal"
+    class="settings-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-modal-title"
+    hidden
+  >
+    <div class="modal-header">
+      <div>
+        <h2 id="settings-modal-title" class="modal-title">Studio Routing &amp; Credentials</h2>
+        <p class="modal-subtitle">Configure upstream API endpoints, transport protocols, and session storage.</p>
+      </div>
+      <button
+        type="button"
+        id="close-settings-btn"
+        class="icon-btn"
+        aria-label="Close settings modal"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <form id="settings-form" class="settings-form" novalidate>
+      <div class="modal-body">
+        <!-- Section 1: Endpoint Routing Mode -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">1. Upstream Endpoint Mode</legend>
+          <div class="routing-mode-grid">
+            <label class="radio-card" for="mode-auto-direct">
+              <input
+                type="radio"
+                id="mode-auto-direct"
+                name="routingMode"
+                value="direct-auto"
+                checked
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">Auto Direct (Recommended)</span>
+                <span class="radio-card-desc">Routes Gemini models to Google Gemini API &amp; OpenAI models to OpenAI API.</span>
+              </span>
+            </label>
+
+            <label class="radio-card" for="mode-direct-gemini">
+              <input
+                type="radio"
+                id="mode-direct-gemini"
+                name="routingMode"
+                value="direct-gemini"
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">Direct Google Gemini</span>
+                <span class="radio-card-desc">Pins <code>generativelanguage.googleapis.com/v1beta</code></span>
+              </span>
+            </label>
+
+            <label class="radio-card" for="mode-direct-openai">
+              <input
+                type="radio"
+                id="mode-direct-openai"
+                name="routingMode"
+                value="direct-openai"
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">Direct OpenAI</span>
+                <span class="radio-card-desc">Pins <code>api.openai.com/v1</code></span>
+              </span>
+            </label>
+
+            <label class="radio-card" for="mode-custom">
+              <input
+                type="radio"
+                id="mode-custom"
+                name="routingMode"
+                value="custom"
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">Custom API Gateway</span>
+                <span class="radio-card-desc">Route through a custom proxy, enterprise gateway, or compatible base URL.</span>
+              </span>
+            </label>
+          </div>
+
+          <div id="custom-endpoint-fields" class="custom-endpoint-fields" hidden>
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="custom-endpoint-url" class="field-label">Custom Base Endpoint URL</label>
+                <input
+                  type="url"
+                  id="custom-endpoint-url"
+                  class="text-input mono-input"
+                  placeholder="https://your-gateway.example.com/v1"
+                >
+              </div>
+              <div class="form-field">
+                <label for="custom-auth-scheme" class="field-label">Auth Header Scheme</label>
+                <select id="custom-auth-scheme" class="select-input">
+                  <option value="auto">Auto (match active provider)</option>
+                  <option value="bearer">Bearer (Authorization: Bearer …)</option>
+                  <option value="x-goog-api-key">Google Header (x-goog-api-key)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- Section 2: API Transport Selectors -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">2. API Transport Protocol</legend>
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="gemini-transport-select" class="field-label">Google Gemini Transport</label>
+              <select id="gemini-transport-select" class="select-input">
+                <option value="generateContent">GenerateContent API (:generateContent)</option>
+                <option value="interactions">Interactions API (/interactions)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="openai-transport-select" class="field-label">OpenAI Transport</label>
+              <select id="openai-transport-select" class="select-input">
+                <option value="images">Images API (/images/generations &amp; /edits)</option>
+                <option value="responses">Responses API (/responses tool mode)</option>
+              </select>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- Section 3: API Keys & Token Persistence -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">3. Authentication Tokens</legend>
+
+          <div class="token-fields-stack">
+            <div class="form-field">
+              <label for="gemini-token-input" class="field-label">
+                <span class="provider-dot provider-dot--gemini" aria-hidden="true"></span>
+                Google Gemini API Key
+              </label>
+              <div class="masked-input-group">
+                <input
+                  type="password"
+                  id="gemini-token-input"
+                  class="text-input mono-input"
+                  placeholder="AIzaSy..."
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button
+                  type="button"
+                  id="toggle-gemini-token-vis"
+                  class="token-vis-btn"
+                  aria-label="Show or hide Google Gemini API key"
+                >Show</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="openai-token-input" class="field-label">
+                <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
+                OpenAI API Key
+              </label>
+              <div class="masked-input-group">
+                <input
+                  type="password"
+                  id="openai-token-input"
+                  class="text-input mono-input"
+                  placeholder="sk-proj-..."
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button
+                  type="button"
+                  id="toggle-openai-token-vis"
+                  class="token-vis-btn"
+                  aria-label="Show or hide OpenAI API key"
+                >Show</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="custom-token-input" class="field-label">
+                Custom Gateway Token <span class="field-optional">(optional override for Custom mode)</span>
+              </label>
+              <div class="masked-input-group">
+                <input
+                  type="password"
+                  id="custom-token-input"
+                  class="text-input mono-input"
+                  placeholder="Custom bearer or gateway key..."
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button
+                  type="button"
+                  id="toggle-custom-token-vis"
+                  class="token-vis-btn"
+                  aria-label="Show or hide Custom gateway token"
+                >Show</button>
+              </div>
+            </div>
+
+            <label class="checkbox-card" for="remember-tokens-checkbox">
+              <input type="checkbox" id="remember-tokens-checkbox" class="studio-checkbox">
+              <span class="checkbox-card-copy">
+                <span class="checkbox-card-title">Remember tokens in this browser</span>
+                <span class="checkbox-card-desc">
+                  When checked, stores keys in <code>localStorage</code> across restarts. When unchecked, keeps keys in <code>sessionStorage</code> for this tab session only.
+                </span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <!-- Section 4: Data & Session Management -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">4. Session Archive &amp; Local Storage</legend>
+          <div class="storage-actions-row">
+            <button type="button" id="settings-download-session-btn" class="btn-secondary">
+              Download All Session Images (.zip)
+            </button>
+            <button type="button" id="settings-delete-history-btn" class="btn-danger-outline">
+              Delete All History
+            </button>
+          </div>
+
+          <div
+            id="settings-delete-confirm"
+            class="inline-confirm-bar"
+            role="region"
+            aria-label="Confirm permanent history deletion"
+            hidden
+          >
+            <p class="inline-confirm-text">
+              Permanently erase every saved image file on disk and clear the SQLite history database? This cannot be undone.
+            </p>
+            <div class="inline-confirm-actions">
+              <button type="button" id="settings-confirm-delete-btn" class="btn-danger-sm">
+                Confirm Delete All
+              </button>
+              <button type="button" id="settings-cancel-delete-btn" class="btn-ghost-sm">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="modal-footer">
+        <span id="settings-status-msg" class="settings-status-msg" role="status" aria-live="polite"></span>
+        <button type="submit" id="save-settings-btn" class="btn-primary">
+          Save Settings
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ═════════════════════════════════════════════════════════════════════
+       TRANSIENT TOAST NOTIFICATIONS
+       ═════════════════════════════════════════════════════════════════════ -->
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "ai-image-studio",
+  "version": "1.0.0",
+  "description": "Multi-provider AI Image Generation Studio & API Router for Google Gemini (Nano Banana) and OpenAI (GPT-Image & Responses API)",
+  "type": "module",
+  "scripts": {
+    "start": "bun server/index.js",
+    "dev": "bun --watch server/index.js",
+    "test": "bun test"
+  }
+}

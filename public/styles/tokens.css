@@ -1,0 +1,254 @@
+/**
+ * Aperture / AI Image Studio — Design System Tokens & Base Reset
+ * Aesthetic: Precision Darkroom / Optical Atelier
+ *
+ * Neutral obsidian & slate chromaticity prevents simultaneous-contrast color
+ * cast on generated artwork. Zero generic purple gradients.
+ */
+
+:root {
+  color-scheme: dark;
+  --color-scheme: dark;
+
+  /* ─── 1. Surfaces (Optical Darkroom Luminance Hierarchy) ─────────────── */
+  --bg-canvas: #07090c;
+  --bg-app: #0b0d10;
+  --bg-input: #0e1217;
+  --bg-panel: #12161c;
+  --bg-elevated: #181d25;
+  --bg-hover: #1e2530;
+  --bg-active: #252e3c;
+  --bg-overlay: rgba(6, 8, 11, 0.78);
+
+  /* Alpha Transparency Checkerboard Pattern Tokens */
+  --checker-a: #11151b;
+  --checker-b: #1b212a;
+  --checker-size: 16px;
+
+  /* ─── 2. Borders & Hairlines ─────────────────────────────────────────── */
+  --border-subtle: rgba(148, 163, 184, 0.10);
+  --border-default: rgba(148, 163, 184, 0.18);
+  --border-strong: rgba(148, 163, 184, 0.30);
+  --border-focus: #fbbf24;
+
+  /* ─── 3. Text Hierarchy (WCAG 2.1 AA/AAA Calibrated) ─────────────────── */
+  --text-primary: #f1f5f9;   /* ~15.8:1 on --bg-panel */
+  --text-secondary: #9fb0c3; /* ~7.6:1 on --bg-panel */
+  --text-muted: #78899f;     /* >= 4.7:1 on --bg-app, --bg-panel, --bg-elevated */
+  --text-inverse: #090b0e;   /* ~8.8:1 on --accent */
+
+  /* ─── 4. Studio Brand & Provider Accents ─────────────────────────────── */
+  /* Primary Studio Accent: Warm Safelight Amber / Optical Gold */
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-active: #d97706;
+  --accent-soft: rgba(245, 158, 11, 0.14);
+  --accent-border: rgba(245, 158, 11, 0.42);
+
+  /* Google Gemini (Nano Banana Family) — Crisp Optical Cyan */
+  --gemini-accent: #38bdf8;
+  --gemini-soft: rgba(56, 189, 248, 0.14);
+  --gemini-border: rgba(56, 189, 248, 0.38);
+
+  /* OpenAI (GPT-Image & DALL·E Family) — Precision Emerald */
+  --openai-accent: #34d399;
+  --openai-soft: rgba(52, 211, 153, 0.14);
+  --openai-border: rgba(52, 211, 153, 0.38);
+
+  /* ─── 5. Semantic Status Tokens ──────────────────────────────────────── */
+  --status-success: #34d399;
+  --status-success-soft: rgba(52, 211, 153, 0.14);
+  --status-success-border: rgba(52, 211, 153, 0.36);
+
+  --status-warning: #fbbf24;
+  --status-warning-soft: rgba(251, 191, 36, 0.14);
+  --status-warning-border: rgba(251, 191, 36, 0.38);
+
+  --status-danger: #f87171;
+  --status-danger-soft: rgba(248, 113, 113, 0.14);
+  --status-danger-border: rgba(248, 113, 113, 0.38);
+
+  --status-info: #38bdf8;
+  --status-info-soft: rgba(56, 189, 248, 0.14);
+  --status-info-border: rgba(56, 189, 248, 0.36);
+
+  /* ─── 6. Typography Stacks & Scale ───────────────────────────────────── */
+  --font-sans: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", "Fira Code",
+    ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+  --text-2xs: 0.6875rem; /* 11px — compact technical badges */
+  --text-xs: 0.75rem;    /* 12px — metadata, hints, counters */
+  --text-sm: 0.8125rem;  /* 13px — studio controls, pills, labels */
+  --text-base: 0.9375rem;/* 15px — prompt textarea, primary copy */
+  --text-lg: 1.0625rem;  /* 17px — panel & modal titles */
+  --text-xl: 1.25rem;    /* 20px — stage headings */
+
+  --leading-tight: 1.25;
+  --leading-snug: 1.375;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+
+  --tracking-tight: -0.015em;
+  --tracking-normal: 0em;
+  --tracking-wide: 0.04em;
+  --tracking-mono: 0.02em;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* ─── 7. Spacing Scale (4px Optical Grid) ────────────────────────────── */
+  --space-0: 0px;
+  --space-1: 0.25rem; /* 4px */
+  --space-2: 0.5rem;  /* 8px */
+  --space-3: 0.75rem; /* 12px */
+  --space-4: 1rem;    /* 16px */
+  --space-5: 1.25rem; /* 20px */
+  --space-6: 1.5rem;  /* 24px */
+  --space-7: 2rem;    /* 32px */
+  --space-8: 2.5rem;  /* 40px */
+
+  /* ─── 8. Layout, Control Geometry & Z-Index Layers ───────────────────── */
+  --header-height: 56px;
+  --history-width: 320px;
+
+  --control-height-xs: 24px;
+  --control-height-sm: 30px;
+  --control-height-md: 36px;
+  --control-height-lg: 42px;
+  --touch-target-min: 44px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  --z-base: 1;
+  --z-header: 20;
+  --z-drawer-backdrop: 35;
+  --z-drawer: 40;
+  --z-modal-backdrop: 60;
+  --z-modal: 70;
+  --z-toast: 90;
+
+  /* ─── 9. Elevation, Focus & Motion ───────────────────────────────────── */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.03);
+  --shadow-md: 0 8px 20px -4px rgba(0, 0, 0, 0.62),
+    0 2px 6px -1px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 22px 48px -10px rgba(0, 0, 0, 0.80),
+    0 8px 18px -4px rgba(0, 0, 0, 0.56);
+  --shadow-stage: 0 16px 48px rgba(0, 0, 0, 0.74),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+
+  --focus-ring: 0 0 0 2px var(--bg-app), 0 0 0 4px var(--border-focus);
+
+  --transition-fast: 140ms ease;
+  --transition-base: 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-slow: 340ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ─── 10. Base Reset Variables ───────────────────────────────────────── */
+  --base-font-size: 16px;
+  --selection-bg: rgba(245, 158, 11, 0.28);
+  --selection-text: #ffffff;
+  --scrollbar-size: 8px;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(148, 163, 184, 0.22);
+  --scrollbar-thumb-hover: rgba(148, 163, 184, 0.38);
+  --tap-highlight: transparent;
+}
+
+/* ─── Reduced Motion Token Overrides ────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-fast: 0ms linear;
+    --transition-base: 0ms linear;
+    --transition-slow: 0ms linear;
+  }
+
+  :where(*, *::before, *::after) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ─── Zero-Specificity Foundational Reset ───────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:where(html) {
+  font-size: var(--base-font-size);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: var(--tap-highlight);
+}
+
+:where(body) {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+:where(code, kbd, pre, samp) {
+  font-family: var(--font-mono);
+}
+
+:where(img, svg) {
+  display: block;
+  max-width: 100%;
+}
+
+:where([hidden]) {
+  display: none !important;
+}
+
+::selection {
+  background-color: var(--selection-bg);
+  color: var(--selection-text);
+}
+
+/* Subtle Darkroom Scrollbars */
+:where(*) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:where(*)::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+:where(*)::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+:where(*)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: var(--radius-pill);
+}
+
+:where(*)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
