@@ -1,47 +1,53 @@
 # Aperture — AI Image Studio & Multi-Provider API Router
 
-Zero-dependency full-stack web studio and protocol-translating backend router built on [Bun](https://bun.sh) for **Google Gemini** (`Nano Banana` multimodal image generation via `:generateContent` and `/interactions`) and **OpenAI** (`GPT-Image 2.6 / 2.5 / 1.5`, `DALL-E 3`, and `/v1/responses`).
+Zero-dependency full-stack web studio and protocol-translating backend router built on [Bun](https://bun.sh) for **Google Gemini** (`Nano Banana` multimodal image generation via `:generateContent` and `/interactions`), **OpenAI** (`GPT-Image 2.6 / 2.5 / 1.5`, `DALL-E 3`, and `/v1/responses`), and **NovelAI** (`NovelAI Diffusion V5` & `V4.5` via `image.novelai.net` and custom endpoints).
 
 ---
 
-## Features
+## Synopsis of Changes & Additions
 
-- **Model-Aware Prompt & Parameter Dock**:
-  - Toggleable **Aspect Ratio** (up to 14 ratios from `1:8` to `8:1` on Gemini; 10 ratios from `1:3` to `3:1` solved onto OpenAI's 16px pixel grid).
-  - Toggleable **Resolution** (`512px`, `1K`, `2K`, `4K`, `8K` on Gemini; `1K`–`4K` + quality tier mapping up to `3840x2160` on OpenAI).
-  - Toggleable **Thinking / Complexity** (`thinkingLevel` for Gemini; `complexity` planning tier for GPT-Image 2.5/2.6).
-  - **Auto-Detected Model Tools**: Exposes Google Web Search, Google Image Search, Responses API Web Search, native RGBA Alpha Transparency, and Vector SVG output only when the selected model supports them.
-  - **Batch Image Count**: Native `n` (`1..10`) on OpenAI and bounded parallel request fan-out (`1..4`) on Gemini, with automatic clamping when single-image tools (e.g., SVG output or `/responses`) are active.
-  - **Reference Image Frame Strip**: Upload via drag-and-drop, file browser, clipboard paste, or **Use as Reference** from the preview stage, enforced against per-model limits (`0`, `3`, `14`, or `16` images).
-- **Multi-Transport Backend Router**:
-  - **Direct Auto / Direct Gemini / Direct OpenAI** modes or **Custom API Endpoint** mode for self-hosted gateways and proxies (`auto`, `Bearer`, or `x-goog-api-key` header schemes).
-  - Automatic OpenAI endpoint switching across `POST /images/generations` (text-to-image), `POST /images/edits` (1–16 reference images, with `415` JSON-to-multipart fallback), and `POST /responses` (when `web_search` or Responses transport is active).
-  - Dual Gemini transport support across stateless `POST /models/{model}:generateContent` (filtering intermediate `thought: true` parts and extracting Search Grounding citations) and `POST /interactions` (`Api-Revision: 2026-05-20`).
-- **Cross-Session Persistent History & Session `.zip` Export**:
-  - Stores binary images on disk (`data/images/`) with magic-byte MIME and pixel-dimension sniffing, indexed in WAL-mode `bun:sqlite` (`data/history.sqlite`).
-  - **Download All** streams a zero-dependency CRC-32 `.zip` archive (`manifest.json` + numbered frames) containing every image generated in the active browser session.
-  - Inline two-step **Delete History** confirmation wipes both SQLite rows and on-disk image files.
-- **Credential Hygiene**:
-  - Browser-entered tokens default to `sessionStorage` (cleared when the tab closes) unless **Remember API keys on this device** (`localStorage`) is explicitly checked. Tokens are never persisted to SQLite or written to server logs.
+1. **Core Multi-Provider Studio & Protocol Router (`Gemini` + `OpenAI`)**:
+   - Built isomorphic model capability registry (`shared/models.js`) with an automatic 16px-aligned OpenAI pixel-grid solver, Gemini `:generateContent` (`thought: true` part filtering + Google Search grounding citations) and `/interactions` adapters, and OpenAI `/images/generations`, `/images/edits` (with `415` multipart fallback), and `/responses` adapters.
+   - Added WAL-mode `bun:sqlite` persistence (`server/db.js`) with magic-byte MIME/dimension sniffing, disk image storage (`data/images/`), two-step destructive **Delete History**, and zero-dependency IEEE 802.3 CRC-32 **Download All (`.zip`)** session archiving (`server/zip.js`).
+   - Containerized with a 2-stage non-root `oven/bun:1-slim` `Dockerfile`, `docker-compose.yml`, `/api/health` probe, and graceful `SIGTERM` SQLite shutdown.
+2. **Subscription Credit Integration, Custom Naming Macros, Date/Category Marking & Server Stats**:
+   - Added **Google OAuth 2.0 Bearer (`ya29…`) + `x-goog-user-project`** routing, **ChatGPT Pro / Business** and **Google AI Pro / Ultra** claimed API credit tier trackers, and live OpenAI Organization billing-cycle image/USD spend verification (`/v1/organization/usage/images` & `/v1/organization/costs` via `sk-admin-…`).
+   - Added isomorphic **Custom Download Naming Macros** (`shared/naming.js` — `{date}`, `{time}`, `{YYYY}`, `{MM}`, `{DD}`, `{HH}`, `{mm}`, `{ss}`, `{timestamp}`, `{provider}`, `{model}`, `{category}`, `{ratio}`, `{resolution}`, `{prompt}`, `{index}`, `{id}`) applied to both single downloads and deduplicated session `.zip` archives.
+   - Added toggleable **Date Marking & Custom Session Categorization** (defaulting to `By Date` with custom category creation and persistent per-image `PATCH /api/history/:id` tagging) and **Settings → 8. Stats** (`GET /api/stats` tracking `generationsSinceStart`).
+3. **NovelAI Diffusion V5 & V4.5 Integration, Anlas Hover/Tap Tracker & Director Tools**:
+   - Added full **NovelAI** provider support (`server/providers/novelai.js` + zero-dependency ZIP reader `server/unzip.js`) targeting `https://image.novelai.net` and custom NovelAI proxies: **V5 Full**, **V5 Medium (14-step)**, **V5 Curated**, **V4.5 Full**, and **V4.5 Curated**.
+   - Implemented model-specific V5 vs. V4.5 tools: **Multi-Character Spatial Positioning** (interactive 2D coordinate grid: up to **22 characters** on V5, **6** on V4.5), **Precise Reference** (Character, Style, Character & Style, plus V5-only **Outfit Reference**, **`Prefer same outfit`**, and `0–5` Strength vs. V4.5 **`Fidelity` slider**), **Vibe Transfer** (up to 16 vibes with server-cached `/ai/encode-vibe`), **V5 Native Straight RGBA**, **V5 Auto `"teXt:"` quote promotion**, **Undesired Content (UC)** presets, and all 6 **Director Tools** (`Remove BG`, `Line Art`, `Sketch`, `Colorize`, `Emotion` across 24 moods, `Declutter` via `POST /api/novelai/augment`).
+   - Implemented the exact **Anlas & Account Tier Tracker** (`shared/anlas.js` + `GET /user/subscription`): computes live per-generation and per-tool Anlas costs across **Opus (`Tier 3`)**, **Scroll (`Tier 2`)**, **Tablet (`Tier 1`)**, and **Paper (`Tier 0`)** (including V5 $1.5\times$, V4.5 $1.0\times$, V5 Medium 14-step, Opus free $\le 1{,}048{,}576\text{ px}$ / $\le 28\text{ steps}$ window, and V5 Weekly Rechargeable Battery `%`), exposing remaining quota `%` and estimated remaining images on **desktop mouse hover** and **mobile finger tap**.
+4. **Provider-Aware Upscaling (`Neural 4×` vs. `Prompt-Driven Reference Upscale`)**:
+   - On **NovelAI** (Direct or Custom Endpoint): dispatches dedicated `POST /ai/upscale` neural **4× Upscale** (`1–4 Anlas`) or `1.5×` Img2Img Enhance.
+   - On **Google Gemini, OpenAI, or associated Custom Endpoints**: attaches the active preview frame as a Reference Image and dispatches a faithful high-definition upscale prompt targeting the user's selected resolution (`2K`, `4K`, or `8K`).
+5. **Server-Side `AES-256-GCM` Encrypted Custom Endpoint Vault & 3 Selectable UI Layout Themes**:
+   - **Option 1 Encrypted Server Key Vault (`server/vault.js`)**: Saves custom endpoint profiles (`novelai`, `openai`, or `gemini` protocol family) with API keys encrypted at rest via `AES-256-GCM` (`data/endpoints.vault.json` + `0600` `.vault.key` or `STUDIO_VAULT_SECRET`). Browser clients receive only opaque profile IDs (`ep_…`) and non-reversible key masks (`pst-••••8a3f`); raw keys never enter `localStorage`, `sessionStorage`, or HTTP responses. Selecting a NovelAI custom endpoint activates the full NovelAI layout and tools.
+   - **Selectable Studio Layout Themes (Settings → Studio Layout Theme)**: Users can switch live between **1. Adaptive Optical Dock** (top stage + morphing bottom dock), **2. Three-Column Precision Workbench** (dedicated left scrollable parameter inspector + full-height portrait stage), and **3. Canvas-First Floating HUD** (full-bleed darkroom canvas with collapsible floating glass composer & parameter blades).
 
 ---
 
-## Supported Models
+## Supported Models (17 Models Across 3 Providers)
 
-| Model ID | Provider | Aspect Ratios | Resolution / Dimensions | Thinking / Complexity | Supported Tools | Max Batch | Max Refs |
+| Model ID | Provider | Aspect Ratios | Resolution / Dimensions | Thinking / Steps | Supported Tools & Reference Modes | Max Batch | Max Refs |
 | --- | --- | ---: | --- | --- | --- | ---: | ---: |
-| `gemini-nano-banana-3` | Gemini | 14 | `1K`, `2K`, `4K`, `8K` | `minimal`, `medium`, `high` | `web_search`, `image_search`, `transparent_bg` | 4 | 14 |
-| `gemini-nano-banana-2.1` | Gemini | 14 | `1K`, `2K`, `4K` | `minimal`, `medium`, `high` | `web_search`, `image_search` | 4 | 14 |
-| `gemini-3.1-flash-image` | Gemini | 14 | `512px`, `1K`, `2K`, `4K` | `minimal`, `high` | `web_search`, `image_search` | 4 | 14 |
-| `gemini-3.1-flash-lite-image` | Gemini | 14 | `512px`, `1K`, `2K`, `4K` | `minimal`, `high` | None | 4 | 3 |
-| `gemini-3-pro-image` | Gemini | 10 | `1K`, `2K`, `4K` | `low`, `high` | `web_search` | 4 | 14 |
-| `gemini-2.5-flash-image` | Gemini | 10 | Fixed `1K` | Unsupported | None | 4 | 3 |
-| `gpt-image-2.6-sunburst` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg`, `svg_output` | 10 (`1` SVG) | 16 |
-| `gpt-image-2.6-flare` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg`, `svg_output` | 10 (`1` SVG) | 16 |
-| `gpt-image-2.5-sunburst` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg` | 10 | 16 |
-| `gpt-image-2.5-flare` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg` | 10 | 16 |
-| `gpt-image-1.5` | OpenAI | 3 | `1024x1024`, `1536x1024`, `1024x1536` | Unsupported | `transparent_bg` | 10 | 16 |
+| `gemini-nano-banana-3` | Gemini | 14 | `1K`, `2K`, `4K`, `8K` | `minimal`, `medium`, `high` | `web_search`, `image_search`, `transparent_bg`, Prompt Upscale | 4 | 14 |
+| `gemini-nano-banana-2.1` | Gemini | 14 | `1K`, `2K`, `4K` | `minimal`, `medium`, `high` | `web_search`, `image_search`, Prompt Upscale | 4 | 14 |
+| `gemini-3.1-flash-image` | Gemini | 14 | `512px`, `1K`, `2K`, `4K` | `minimal`, `high` | `web_search`, `image_search`, Prompt Upscale | 4 | 14 |
+| `gemini-3.1-flash-lite-image` | Gemini | 14 | `512px`, `1K`, `2K`, `4K` | `minimal`, `high` | Prompt Upscale | 4 | 3 |
+| `gemini-3-pro-image` | Gemini | 10 | `1K`, `2K`, `4K` | `low`, `high` | `web_search`, Prompt Upscale | 4 | 14 |
+| `gemini-2.5-flash-image` | Gemini | 10 | Fixed `1K` | Unsupported | Prompt Upscale | 4 | 3 |
+| `gpt-image-2.6-sunburst` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg`, `svg_vector`, Prompt Upscale | 10 (`1` SVG) | 16 |
+| `gpt-image-2.6-flare` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg`, `svg_vector`, Prompt Upscale | 10 (`1` SVG) | 16 |
+| `gpt-image-2.5-sunburst` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg`, Prompt Upscale | 10 | 16 |
+| `gpt-image-2.5-flare` | OpenAI | 10 | 16px-grid up to `3840x2160` | `low`, `medium`, `high` | `web_search`, `transparent_bg`, Prompt Upscale | 10 | 16 |
+| `gpt-image-1.5` | OpenAI | 3 | `1024x1024`, `1536x1024`, `1024x1536` | Unsupported | `transparent_bg`, Prompt Upscale | 10 | 16 |
 | `dall-e-3` | OpenAI | 3 | `1024x1024`, `1792x1024`, `1024x1792` | Unsupported | None (`b64_json`) | 1 | 0 |
+| `nai-diffusion-5-full` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps ($1.5\times$ Anlas) | 22 Chars, Outfit/Char/Style Ref, 16 Vibes, Straight RGBA, Auto `"teXt:"`, Director Tools, 4× Upscale | 4 | 16 |
+| `nai-diffusion-5-full-medium` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | Fixed `14` steps (Medium) | 22 Chars, Outfit/Char/Style Ref, 16 Vibes, Straight RGBA, Auto `"teXt:"`, Director Tools, 4× Upscale | 4 | 16 |
+| `nai-diffusion-5-curated` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps ($1.5\times$ Anlas) | 22 Chars, Outfit/Char/Style Ref, 16 Vibes, Straight RGBA, Auto `"teXt:"`, Director Tools, 4× Upscale | 4 | 16 |
+| `nai-diffusion-4-5-full` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps ($1.0\times$ Anlas) | 6 Chars, Char/Style Ref + Fidelity Slider, 16 Vibes, Director Tools, 4× Upscale | 4 | 16 |
+| `nai-diffusion-4-5-curated` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps ($1.0\times$ Anlas) | 6 Chars, Char/Style Ref + Fidelity Slider, 16 Vibes, Director Tools, 4× Upscale | 4 | 16 |
 
 ---
 
@@ -49,7 +55,7 @@ Zero-dependency full-stack web studio and protocol-translating backend router bu
 
 ### Prerequisites
 - [Bun](https://bun.sh) `>= 1.1` (for local runs) **or** [Docker](https://docs.docker.com/get-docker/) (for containerized runs).
-- No `bun install` / `npm install` step is needed—the project uses zero external packages.
+- Zero external `npm` dependencies — no `bun install` step is needed.
 
 ### 1. Run Locally (Linux / macOS)
 
@@ -58,34 +64,15 @@ bun start
 ```
 
 Open `http://localhost:3456`.
-
-- Auto-reload development mode: `bun run dev`
+- Development auto-reload: `bun run dev`
 - Run test suite: `bun test`
 
 ### 2. Run Locally (Windows PowerShell)
 
-Install Bun if not already installed:
-
 ```powershell
 powershell -c "irm bun.sh/install.ps1 | iex"
-```
-
-Start the server:
-
-```powershell
 bun start
 ```
-
-Optional environment variables in PowerShell:
-
-```powershell
-$env:PORT = "3456"
-$env:GEMINI_API_KEY = "AIza..."
-$env:OPENAI_API_KEY = "sk-..."
-bun start
-```
-
-*(Keep `STUDIO_DATA_DIR` on a local NTFS path rather than a OneDrive-synced folder while SQLite WAL mode is active.)*
 
 ### 3. Run with Docker Compose
 
@@ -93,33 +80,24 @@ bun start
 docker compose up -d --build
 ```
 
-Open `http://localhost:3456`. Generated images and `history.sqlite` persist across container rebuilds in the `studio_data` Docker volume.
-
-### 4. Run with `docker build` / `docker run`
-
-```bash
-docker build -t aperture-image-studio .
-docker run -d \
-  --name aperture-image-studio \
-  -p 127.0.0.1:3456:3456 \
-  -v aperture_studio_data:/data \
-  aperture-image-studio
-```
+Generated images, `history.sqlite`, and the AES-256-GCM encrypted `endpoints.vault.json` persist across container rebuilds in the `studio_data` Docker volume.
 
 ---
 
 ## Configuration & Environment Variables
-
-API keys can either be entered per-user in the web UI **Settings** dialog or provided as server environment variables (used as a fallback when the browser sends an empty token):
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `3456` | HTTP listen port inside the process/container. |
 | `HOST` | `0.0.0.0` | Bind address (`127.0.0.1` to restrict bare-metal runs to loopback). |
 | `BIND_HOST` | `127.0.0.1` | Host interface bound by `docker-compose.yml` (`0.0.0.0` to expose on LAN). |
-| `STUDIO_DATA_DIR` | `./data` (`/data` in Docker) | Directory storing `history.sqlite` and `images/`. |
+| `STUDIO_DATA_DIR` | `./data` (`/data` in Docker) | Directory storing `history.sqlite`, `images/`, and encrypted `endpoints.vault.json`. |
+| `STUDIO_VAULT_SECRET` | *(auto `.vault.key`)* | Optional master passphrase used via `scrypt` to derive the `AES-256-GCM` endpoint vault key. |
 | `GEMINI_API_KEY` | *(unset)* | Optional server fallback key for Google Gemini (`GOOGLE_API_KEY` also accepted). |
+| `GOOGLE_CLOUD_PROJECT` | *(unset)* | Optional fallback project ID (`x-goog-user-project`) for Google OAuth Bearer requests. |
 | `OPENAI_API_KEY` | *(unset)* | Optional server fallback key for OpenAI. |
+| `OPENAI_ADMIN_KEY` | *(unset)* | Optional Organization Admin key (`sk-admin-…`) for live OpenAI monthly image/cost quota queries. |
+| `NOVELAI_API_KEY` | *(unset)* | Optional server fallback Persistent API Token (`pst-…`) for NovelAI. |
 
 ---
 
@@ -127,26 +105,36 @@ API keys can either be entered per-user in the web UI **Settings** dialog or pro
 
 ```mermaid
 flowchart LR
-  UI["Web Studio (public/)"] -->|"POST /api/generate"| Router["Backend Router (server/index.js)"]
-  Router --> Cap["Capability & 16px Grid Solver (shared/models.js)"]
-  Cap -->|"gemini"| Gem["Gemini Adapter (server/providers/gemini.js)"]
-  Cap -->|"openai"| Oai["OpenAI Adapter (server/providers/openai.js)"]
-  Gem --> GemUp[":generateContent or /interactions"]
-  Oai --> OaiUp["/images/generations, /images/edits, or /responses"]
-  Gem --> DB["SQLite WAL + Disk Store (server/db.js)"]
+  UI["Web Studio (public/)<br/>3 Selectable Layout Themes"] -->|"POST /api/generate<br/>savedEndpointId or token"| Router["Backend Router<br/>(server/index.js)"]
+  Router --> Vault["AES-256-GCM Endpoint Vault<br/>(server/vault.js)"]
+  Router --> Cap["Model & Anlas Solver<br/>(shared/models.js, anlas.js)"]
+  Cap -->|"gemini"| Gem["Gemini Adapter<br/>(:generateContent / /interactions)"]
+  Cap -->|"openai"| Oai["OpenAI Adapter<br/>(/images/* / /responses)"]
+  Cap -->|"novelai"| Nai["NovelAI Adapter + ZIP Unpacker<br/>(/ai/generate-image, augment, upscale)"]
+  Gem --> DB["SQLite WAL + Disk Images<br/>(server/db.js)"]
   Oai --> DB
-  DB --> Zip["Session ZIP Builder (server/zip.js)"]
+  Nai --> DB
+  DB --> Zip["Macro Filename & Session ZIP<br/>(shared/naming.js, server/zip.js)"]
 ```
 
 ### Server Endpoints
 
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /api/health` | Health probe returning `{ ok, serverEnvTokens: { openai, gemini }, historyCount }`. |
-| `GET /api/models` | Returns canonical provider definitions and model capability descriptors from `shared/models.js`. |
-| `POST /api/generate` | Validates capabilities, solves pixel dimensions, routes upstream, persists output frames, and returns history records + `routeMeta`. |
-| `GET /api/history` | Lists persisted generations newest-first; supports `?sessionId=<id>` and `?q=<search>`. |
-| `GET /api/history/download?sessionId=<id>` | Streams `application/zip` containing all images generated in `sessionId` plus `manifest.json`. |
+| `GET /api/health` | Health probe returning `{ ok, serverEnvTokens, historyCount, categories, savedEndpoints, vaultMode, serverStats, usageSummary }`. |
+| `GET /api/stats` | Returns runtime `generationsSinceStart`, `imagesGeneratedSinceStart`, `serverStartedAt`, and `usageSummary`. |
+| `POST /api/quota` | Verifies upstream credentials, OpenAI Org monthly image/spend usage, Gemini API/OAuth status, and NovelAI `/user/subscription` Anlas/tier/V5 battery. |
+| `GET /api/endpoints` | Lists saved custom endpoint profiles from the server vault (opaque IDs + masked key hints only). |
+| `POST /api/endpoints` | Encrypts and saves a new custom endpoint profile + API key into `endpoints.vault.json` (`AES-256-GCM`). |
+| `PUT /api/endpoints/:id` | Updates an existing saved custom endpoint profile in the server vault. |
+| `DELETE /api/endpoints/:id` | Deletes a saved custom endpoint profile from the server vault. |
+| `GET /api/models` | Returns canonical provider definitions and all 17 model capability descriptors. |
+| `POST /api/generate` | Validates capabilities, solves dimensions, routes upstream (`gemini`, `openai`, `novelai`), persists output frames, and updates `serverStats`. |
+| `POST /api/novelai/augment` | Executes NovelAI Director Tools (`bg-removal`, `lineart`, `sketch`, `colorize`, `emotion`, `declutter`) on a stage frame and saves the result. |
+| `POST /api/novelai/upscale` | Executes NovelAI dedicated neural 4× upscale (`/ai/upscale`) on a stage frame and saves the result. |
+| `GET /api/history` | Lists persisted generations newest-first; supports `?sessionId=<id>`, `?q=<search>`, and `?category=<name>`. |
+| `PATCH /api/history/:id` | Assigns or clears the persistent `category` on a history item. |
+| `GET /api/history/download?sessionId=<id>` | Streams `application/zip` for `sessionId` (`&namingEnabled=1&namingTemplate=...` applies macro filenames). |
 | `DELETE /api/history/:id` | Deletes a single history entry from SQLite and unlinks its image file from disk. |
 | `DELETE /api/history` | Clears all persisted history rows and unlinks all stored image files. |
 | `GET /api/images/:filename` | Serves persisted image files from `STUDIO_DATA_DIR/images/` with strict filename traversal guards. |
@@ -160,36 +148,41 @@ flowchart LR
 ├── Dockerfile                         # Multi-stage oven/bun:1-slim build (runs bun test in verify stage)
 ├── docker-compose.yml                 # Loopback-bound service + named studio_data volume
 ├── package.json                       # Scripts: start, dev, test (zero external dependencies)
+├── App_layout_exampels/               # Standalone interactive HTML prototypes of the 3 layout themes
 ├── docs/
-│   ├── API_ROUTING_ARCHITECTURE.md    # Deep-dive on Gemini & OpenAI transports and payload schemas
+│   ├── API_ROUTING_ARCHITECTURE.md    # Deep-dive on upstream transports and payload schemas
 │   └── UI_UX_DESIGN_SPEC.md           # Design tokens, responsive breakpoints, and interaction contracts
 ├── public/
-│   ├── index.html                     # Single-screen optical darkroom studio shell & modals
+│   ├── index.html                     # Studio shell, NovelAI tools, Anlas popover, & Settings modal
 │   ├── js/
 │   │   ├── api.js                     # REST client wrapper
-│   │   ├── app.js                     # DOM controller, capability reactivity, drag/drop/paste upload
-│   │   └── state.js                   # Reactive store, session ID tracking, storage migration
+│   │   ├── app.js                     # DOM controller, 3-theme switcher, Anlas tracker, Upscale & Director UI
+│   │   └── state.js                   # Reactive store, session ID tracking, layout theme & vault routing state
 │   └── styles/
-│       ├── tokens.css                 # Color, typography, spacing, and elevation tokens
-│       ├── layout.css                 # Desktop/tablet/mobile shell & responsive slide-over drawer
-│       └── components.css             # Stage, capability cards, chips, history list, modals, toasts
+│       ├── tokens.css                 # Color, provider accent, typography, spacing, and elevation tokens
+│       ├── layout.css                 # 3 selectable layout themes (Adaptive Dock, Workbench, Floating HUD)
+│       └── components.css             # Stage, capability cards, character pad, quota popover, vault, modals
 ├── server/
-│   ├── index.js                       # Bun HTTP server, API router, static asset server, SIGTERM handler
+│   ├── index.js                       # Bun HTTP server, API router, vault & NovelAI routes, SIGTERM handler
 │   ├── db.js                          # bun:sqlite WAL history store + magic-byte MIME/dimension sniffer
+│   ├── vault.js                       # AES-256-GCM encrypted server-side custom endpoint & API key vault
 │   ├── zip.js                         # Pure-JS IEEE 802.3 CRC-32 ZIP archive generator
+│   ├── unzip.js                       # Zero-dep ZIP Central Directory & Deflate image extractor for NovelAI
 │   └── providers/
-│       ├── gemini.js                  # :generateContent & /interactions adapter + parallel batch fan-out
-│       └── openai.js                  # /images/generations, /images/edits (415 fallback), & /responses adapter
+│       ├── gemini.js                  # :generateContent & /interactions + Google OAuth Bearer adapter
+│       ├── openai.js                  # /images/generations, /images/edits, /responses & Org Quota adapter
+│       └── novelai.js                 # V5/V4.5 generate-image, encode-vibe, augment-image, upscale & Anlas adapter
 ├── shared/
-│   └── models.js                      # Isomorphic model capability registry & OpenAI 16px-grid solver
+│   ├── models.js                      # Isomorphic 17-model registry + OpenAI 16px & NovelAI 64px solvers
+│   ├── anlas.js                       # Exact NovelAI V5/V4.5 Anlas cost & Opus/Tablet tier capacity calculator
+│   └── naming.js                      # Isomorphic download filename macro formatter & date grouping helpers
 └── tests/
-    └── router.test.js                 # End-to-end routing, dimension solver, persistence, and ZIP tests
+    └── router.test.js                 # 11-test / 297-assertion routing, vault, Anlas, macro & persistence suite
 ```
 
 ---
 
 ## Security Notes for Self-Hosting
 
-Aperture is designed as a single-user local or private-network studio:
-- History endpoints (`/api/history`, `/api/images/:filename`, `DELETE /api/history`) do not enforce multi-tenant user authentication.
-- **Custom API Endpoint** mode forwards requests from the server to the user-specified HTTP/HTTPS base URL so local proxies and enterprise gateways work without browser CORS errors. Do not expose an unauthenticated instance directly to the public internet; keep `BIND_HOST=127.0.0.1` (default) or place the container behind an authenticated reverse proxy (e.g., Caddy, Nginx, Cloudflare Access, or Tailscale).
+- **Server-Side Encrypted Endpoint Vault (`server/vault.js`)**: Custom endpoint API keys are encrypted at rest with `AES-256-GCM` in `data/endpoints.vault.json` using `STUDIO_VAULT_SECRET` or an owner-only (`0600`) `.vault.key`. Neither raw saved keys nor ciphertexts are ever returned to browser storage or API responses.
+- **Network Boundary**: Aperture is designed as a single-user local or private-network studio. Keep `BIND_HOST=127.0.0.1` (default in `docker-compose.yml`) or place remote deployments behind an authenticated reverse proxy (e.g., Caddy, Nginx, Cloudflare Access, or Tailscale).

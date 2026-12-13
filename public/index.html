@@ -60,6 +60,15 @@
             <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
             <span>OpenAI</span>
           </button>
+          <button
+            type="button"
+            class="provider-tab"
+            data-provider="novelai"
+            aria-pressed="false"
+          >
+            <span class="provider-dot provider-dot--novelai" aria-hidden="true"></span>
+            <span>NovelAI</span>
+          </button>
         </div>
 
         <div class="model-picker-wrap">
@@ -72,6 +81,45 @@
       </div>
 
       <div class="header-actions-cluster">
+        <div class="saved-ep-switcher-wrap">
+          <label for="saved-endpoint-switcher" class="sr-only">Active Endpoint Profile</label>
+          <select
+            id="saved-endpoint-switcher"
+            class="saved-endpoint-switcher"
+            title="Switch between Direct API routing and Server-Vault Saved Custom Endpoints"
+          >
+            <option value="">Routing: Direct / Default</option>
+          </select>
+        </div>
+
+        <!-- Hover (Desktop) & Tap (Mobile) Quota & Anlas Tracker -->
+        <div id="header-quota-wrap" class="header-quota-wrap">
+          <button
+            type="button"
+            id="header-quota-pill"
+            class="header-quota-pill"
+            aria-expanded="false"
+            aria-controls="header-quota-popover"
+            title="Hover or tap to inspect remaining quota percentage, Anlas cost breakdown, and estimated remaining images"
+          >
+            <span id="header-quota-label" class="header-quota-label">Quota</span>
+            <span class="header-quota-track" aria-hidden="true">
+              <span id="header-quota-fill" class="header-quota-fill" style="width:100%"></span>
+            </span>
+            <span id="header-anlas-cost-badge" class="header-cost-badge" hidden>0 A</span>
+          </button>
+
+          <div
+            id="header-quota-popover"
+            class="header-quota-popover"
+            role="region"
+            aria-label="Quota and Anlas capacity estimator"
+            hidden
+          >
+            <div id="header-quota-popover-body"></div>
+          </div>
+        </div>
+
         <button
           type="button"
           id="route-status-pill"
@@ -81,7 +129,6 @@
         >
           Direct Gemini · No Key
         </button>
-
         <button
           type="button"
           id="download-session-btn"
@@ -192,9 +239,36 @@
                 </svg>
                 <span class="tool-btn-text">Alpha Grid</span>
               </button>
+              <!-- NovelAI Director Tools Quick Strip (Active when NovelAI or NovelAI Custom Endpoint selected) -->
+              <div id="nai-director-toolbar" class="nai-director-toolbar" role="group" aria-label="NovelAI Director Tools" hidden>
+                <button type="button" class="stage-tool-btn stage-tool-pill is-nai-tool" data-director-tool="bg-removal" title="Remove Background (65 Anlas, no Opus discount)">Remove BG</button>
+                <button type="button" class="stage-tool-btn stage-tool-pill is-nai-tool" data-director-tool="lineart" title="Extract Line Art">Line Art</button>
+                <button type="button" class="stage-tool-btn stage-tool-pill is-nai-tool" data-director-tool="sketch" title="Convert to Sketch">Sketch</button>
+                <button type="button" class="stage-tool-btn stage-tool-pill is-nai-tool" data-director-tool="colorize" title="Colorize lineart or recolor frame">Colorize</button>
+                <button type="button" class="stage-tool-btn stage-tool-pill is-nai-tool" data-director-tool="emotion" title="Modify character facial expression (24 moods)">Emotion</button>
+                <button type="button" class="stage-tool-btn stage-tool-pill is-nai-tool" data-director-tool="declutter" title="Remove floating speech bubbles or text">Declutter</button>
+              </div>
             </div>
 
             <div class="stage-toolbar-right">
+              <!-- Provider-Aware Upscale Split-Control (Neural 4x for NovelAI; Prompt-Driven Target Resolution for Gemini/OpenAI/Custom) -->
+              <div id="stage-upscale-group" class="stage-upscale-group">
+                <label for="upscale-option-select" class="sr-only">Upscale target resolution or method</label>
+                <select id="upscale-option-select" class="upscale-option-select" disabled>
+                  <option value="2K">Upscale → 2K</option>
+                  <option value="4K" selected>Upscale → 4K</option>
+                </select>
+                <button
+                  type="button"
+                  id="stage-upscale-btn"
+                  class="stage-tool-btn upscale-trigger-btn"
+                  title="Upscale current preview image using active provider or custom endpoint"
+                  disabled
+                >
+                  <span id="stage-upscale-label">Upscale</span>
+                </button>
+              </div>
+
               <button
                 type="button"
                 id="use-as-ref-btn"
@@ -225,6 +299,29 @@
                 <span class="tool-btn-text">Download</span>
               </button>
             </div>
+          </div>
+
+          <!-- Inline Director Tool Options Bar (Colorize / Emotion parameters) -->
+          <div id="nai-director-options-bar" class="nai-director-options-bar" hidden>
+            <span id="nai-director-active-label" class="mono-badge">Director: Emotion</span>
+            <select id="nai-director-emotion-select" class="compact-select" aria-label="Character emotion mood"></select>
+            <label class="micro-field-label" for="nai-director-defry-select">Defry:</label>
+            <select id="nai-director-defry-select" class="compact-select" style="max-width:74px">
+              <option value="0" selected>0 (Strong)</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5 (Subtle)</option>
+            </select>
+            <input
+              type="text"
+              id="nai-director-prompt-input"
+              class="compact-input"
+              placeholder="Optional guidance tags (e.g. red hair, smiling)…"
+            >
+            <button type="button" id="nai-director-apply-btn" class="mini-btn is-accent-btn">Run Tool</button>
+            <button type="button" id="nai-director-cancel-btn" class="mini-btn">Cancel</button>
           </div>
 
           <!-- Optical Canvas Area -->
@@ -317,8 +414,26 @@
         <section class="controls-dock" aria-label="Prompt and Model Capability Controls">
           <form id="generation-form" class="generation-form" novalidate>
             <!-- Selected Model Capability Readout -->
-            <div id="model-description-bar" class="model-description-bar">
-              Latest multimodal image generator &amp; editor with native alpha transparency, 1K–8K resolution, visual thinking, and Google Web/Image Search grounding.
+            <div class="dock-top-bar">
+              <div id="model-description-bar" class="model-description-bar">
+                Latest multimodal image generator &amp; editor with native alpha transparency, 1K–8K resolution, visual thinking, and Google Web/Image Search grounding.
+              </div>
+              <button
+                type="button"
+                id="hud-toggle-params-btn"
+                class="mini-btn hud-only-toggle"
+                aria-expanded="true"
+                title="Show or collapse floating parameter blades"
+              >Parameters ▾</button>
+            </div>
+
+            <!-- NovelAI Adaptive Sub-Tabs (Visible when NovelAI active) -->
+            <div id="nai-subtabs-bar" class="nai-subtabs-bar" role="tablist" aria-label="NovelAI tool sections" hidden>
+              <button type="button" class="nai-subtab is-active" data-nai-tab="all">All Controls</button>
+              <button type="button" class="nai-subtab" data-nai-tab="chars">Characters (<span id="nai-char-tab-count">0/22</span>)</button>
+              <button type="button" class="nai-subtab" data-nai-tab="refs">Precise &amp; Vibe Ref</button>
+              <button type="button" class="nai-subtab" data-nai-tab="sampler">Sampler &amp; Steps</button>
+              <span id="nai-version-diff-badge" class="nai-version-diff-badge">V5 · 32-ch VAE · 1.5× Anlas</span>
             </div>
 
             <!-- Prompt Composer Row -->
@@ -335,6 +450,27 @@
                   maxlength="32000"
                   placeholder="Describe subject, optical lighting, focal length, materials, typography, or edits to attached reference frames…"
                 ></textarea>
+
+                <!-- NovelAI Undesired Content (Negative Prompt) -->
+                <div id="nai-uc-field" class="nai-uc-field" hidden>
+                  <div class="prompt-field-header">
+                    <label for="nai-uc-input" class="section-micro-label is-uc-label">Undesired Content (UC)</label>
+                    <select id="nai-uc-preset-select" class="uc-preset-select" aria-label="Undesired Content Preset">
+                      <option value="0">Preset: Heavy</option>
+                      <option value="1" selected>Preset: Light</option>
+                      <option value="3">Preset: Human Focus</option>
+                      <option value="2">Preset: Furry Focus</option>
+                      <option value="4">Preset: None</option>
+                    </select>
+                  </div>
+                  <textarea
+                    id="nai-uc-input"
+                    class="prompt-textarea nai-uc-textarea"
+                    rows="1"
+                    maxlength="16000"
+                    placeholder="Tags or elements to exclude (e.g. lowres, bad anatomy, extra digits, watermark)…"
+                  ></textarea>
+                </div>
               </div>
 
               <div class="prompt-submit-wrap">
@@ -346,7 +482,10 @@
                     </svg>
                     <span class="generate-btn-label">Generate</span>
                   </span>
-                  <kbd class="kbd-badge">Ctrl+Enter</kbd>
+                  <span class="generate-btn-badges">
+                    <span id="generate-anlas-badge" class="generate-anlas-badge" hidden>0 Anlas</span>
+                    <kbd class="kbd-badge">Ctrl+Enter</kbd>
+                  </span>
                 </button>
               </div>
             </div>
@@ -507,6 +646,125 @@
                 </div>
               </div>
             </div>
+
+            <!-- NovelAI V5 / V4.5 Specialized Tool Panels -->
+            <div id="nai-advanced-grid" class="nai-advanced-grid" hidden>
+              <!-- Card A: Sampler, Steps & Guidance -->
+              <div id="nai-panel-sampler" class="control-card nai-tool-card">
+                <div class="control-card-header">
+                  <span class="control-card-title">Steps, Guidance &amp; Sampler</span>
+                  <span id="nai-steps-readout" class="mono-hint">28 steps · CFG 5.0</span>
+                </div>
+                <div class="nai-sliders-row">
+                  <label class="nai-slider-field" for="nai-steps-input">
+                    <span>Steps</span>
+                    <input type="range" id="nai-steps-input" min="1" max="50" value="28">
+                  </label>
+                  <label class="nai-slider-field" for="nai-scale-input">
+                    <span>Guidance (CFG)</span>
+                    <input type="range" id="nai-scale-input" min="1" max="10" step="0.5" value="5">
+                  </label>
+                </div>
+                <div class="form-grid-2">
+                  <select id="nai-sampler-select" class="compact-select" aria-label="NovelAI Sampler">
+                    <option value="k_euler_ancestral" selected>Euler Ancestral (Recommended)</option>
+                    <option value="k_euler">Euler</option>
+                    <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
+                    <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
+                    <option value="k_dpmpp_2m">DPM++ 2M</option>
+                  </select>
+                  <select id="nai-noise-select" class="compact-select" aria-label="Noise Schedule">
+                    <option value="karras" selected>Schedule: Karras</option>
+                    <option value="exponential">Schedule: Exponential</option>
+                    <option value="polyexponential">Schedule: Polyexponential</option>
+                    <option value="native">Schedule: Native</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Card B: Precise Reference (V5 Outfit/Char/Style vs V4.5 Fidelity) & Vibe Transfer -->
+              <div id="nai-panel-refs" class="control-card nai-tool-card">
+                <div class="control-card-header">
+                  <span class="control-card-title">Reference Mode (Frames Above)</span>
+                  <span id="nai-ref-cost-hint" class="mono-hint">+0 Anlas</span>
+                </div>
+                <div class="form-grid-2">
+                  <select id="nai-ref-mode-select" class="compact-select" aria-label="NovelAI Reference Mode">
+                    <option value="precise" selected>Precise Reference (+5 A/ref/img)</option>
+                    <option value="vibe">Vibe Transfer (2 A encode · &gt;4 = +2 A)</option>
+                    <option value="img2img">Img2Img Redraw</option>
+                  </select>
+                  <select id="nai-precise-type-select" class="compact-select" aria-label="Precise Reference Type">
+                    <option value="character&style" selected>Character &amp; Style</option>
+                    <option value="character">Character Reference</option>
+                    <option value="style">Style Reference</option>
+                    <option value="outfit" id="nai-outfit-option">Outfit Reference (V5 Only)</option>
+                  </select>
+                </div>
+
+                <!-- Precise Reference Controls -->
+                <div id="nai-precise-controls" class="nai-ref-subcontrols">
+                  <label class="nai-slider-field" for="nai-precise-strength-input">
+                    <span>Strength: <strong id="nai-precise-strength-val">1.0</strong></span>
+                    <input type="range" id="nai-precise-strength-input" min="0" max="5" step="0.1" value="1.0">
+                  </label>
+                  <label id="nai-prefer-outfit-wrap" class="marking-toggle-label" for="nai-prefer-outfit-checkbox">
+                    <input type="checkbox" id="nai-prefer-outfit-checkbox" class="studio-checkbox" checked>
+                    <span>Prefer same outfit (V5)</span>
+                  </label>
+                  <label id="nai-precise-fidelity-wrap" class="nai-slider-field" for="nai-precise-fidelity-input" hidden>
+                    <span>Fidelity (V4.5): <strong id="nai-precise-fidelity-val">0.80</strong></span>
+                    <input type="range" id="nai-precise-fidelity-input" min="0" max="1" step="0.05" value="0.80">
+                  </label>
+                </div>
+
+                <!-- Vibe Transfer Controls -->
+                <div id="nai-vibe-controls" class="nai-ref-subcontrols" hidden>
+                  <label class="nai-slider-field" for="nai-vibe-strength-input">
+                    <span>Ref Strength: <strong id="nai-vibe-strength-val">0.60</strong></span>
+                    <input type="range" id="nai-vibe-strength-input" min="0.05" max="1" step="0.05" value="0.60">
+                  </label>
+                  <label class="nai-slider-field" for="nai-vibe-info-input">
+                    <span>Info Extracted: <strong id="nai-vibe-info-val">1.00</strong></span>
+                    <input type="range" id="nai-vibe-info-input" min="0.05" max="1" step="0.05" value="1.00">
+                  </label>
+                </div>
+
+                <!-- Img2Img Controls -->
+                <div id="nai-img2img-controls" class="nai-ref-subcontrols" hidden>
+                  <label class="nai-slider-field" for="nai-img2img-strength-input">
+                    <span>Img2Img Strength: <strong id="nai-img2img-strength-val">0.55</strong></span>
+                    <input type="range" id="nai-img2img-strength-input" min="0.05" max="0.99" step="0.01" value="0.55">
+                  </label>
+                  <label class="nai-slider-field" for="nai-img2img-noise-input">
+                    <span>Extra Noise: <strong id="nai-img2img-noise-val">0.00</strong></span>
+                    <input type="range" id="nai-img2img-noise-input" min="0" max="0.95" step="0.05" value="0">
+                  </label>
+                </div>
+              </div>
+
+              <!-- Card C: Multi-Character Positioning (22 in V5 / 6 in V4.5) -->
+              <div id="nai-panel-chars" class="control-card nai-tool-card nai-tool-card--wide">
+                <div class="control-card-header">
+                  <div class="toggle-label-wrap">
+                    <input type="checkbox" id="nai-use-coords-checkbox" class="studio-switch">
+                    <label for="nai-use-coords-checkbox" class="control-card-title">Multi-Character Spatial Positioning</label>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <span id="nai-char-max-hint" class="mono-hint">0 / 22 slots (V5)</span>
+                    <button type="button" id="nai-add-char-btn" class="mini-btn">+ Add Character</button>
+                  </div>
+                </div>
+                <div class="nai-char-workbench">
+                  <div
+                    id="nai-char-pad"
+                    class="nai-char-pad"
+                    title="Click on the 2D canvas grid to place or move the selected character pin"
+                  ></div>
+                  <div id="nai-char-list" class="nai-char-list"></div>
+                </div>
+              </div>
+            </div>
           </form>
         </section>
       </main>
@@ -610,6 +868,61 @@
               >
             </div>
 
+            <!-- Date Marking & Custom Category Controls -->
+            <div class="history-org-bar">
+              <div class="history-marking-row">
+                <label class="marking-toggle-label" for="archive-toggle-marking">
+                  <input
+                    type="checkbox"
+                    id="archive-toggle-marking"
+                    class="studio-switch studio-switch--sm"
+                  >
+                  <span>Date / Category</span>
+                </label>
+
+                <div
+                  id="archive-grouping-switch"
+                  class="segmented-filter segmented-filter--compact"
+                  role="group"
+                  aria-label="Group archive items by date or category"
+                  hidden
+                >
+                  <button
+                    type="button"
+                    id="group-by-date-btn"
+                    class="filter-btn filter-btn--xs is-active"
+                    data-group-mode="date"
+                  >By Date</button>
+                  <button
+                    type="button"
+                    id="group-by-category-btn"
+                    class="filter-btn filter-btn--xs"
+                    data-group-mode="category"
+                  >By Category</button>
+                </div>
+              </div>
+
+              <div id="archive-category-toolbar" class="archive-category-toolbar" hidden>
+                <div class="archive-active-cat-row">
+                  <label for="active-category-select" class="micro-field-label">Tag new:</label>
+                  <select id="active-category-select" class="compact-select">
+                    <option value="">Date only (No category)</option>
+                  </select>
+                </div>
+                <div class="archive-add-cat-row">
+                  <label for="quick-add-category-input" class="sr-only">New custom category</label>
+                  <input
+                    type="text"
+                    id="quick-add-category-input"
+                    class="compact-input"
+                    maxlength="64"
+                    placeholder="Add custom category…"
+                  >
+                  <button type="button" id="quick-add-category-btn" class="mini-btn">Add</button>
+                </div>
+              </div>
+            </div>
+
             <div class="history-meta-row">
               <span id="history-count-label" class="mono-readout">0 items</span>
             </div>
@@ -643,8 +956,8 @@
   >
     <div class="modal-header">
       <div>
-        <h2 id="settings-modal-title" class="modal-title">Studio Routing &amp; Credentials</h2>
-        <p class="modal-subtitle">Configure upstream API endpoints, transport protocols, and session storage.</p>
+        <h2 id="settings-modal-title" class="modal-title">Studio Settings, Subscriptions &amp; Archive</h2>
+        <p class="modal-subtitle">Configure API endpoints, subscription credits &amp; quota tracking, download naming macros, date/category marking, and server stats.</p>
       </div>
       <button
         type="button"
@@ -661,9 +974,55 @@
 
     <form id="settings-form" class="settings-form" novalidate>
       <div class="modal-body">
-        <!-- Section 1: Endpoint Routing Mode -->
+        <!-- Section 0: Selectable Studio UI Layout Theme -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">1. Upstream Endpoint Mode</legend>
+          <legend class="settings-legend">Studio Layout Theme</legend>
+          <div class="layout-theme-grid">
+            <label class="radio-card" for="layout-theme-adaptive">
+              <input
+                type="radio"
+                id="layout-theme-adaptive"
+                name="layoutTheme"
+                value="adaptive-dock"
+                checked
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">1. Adaptive Optical Dock</span>
+                <span class="radio-card-desc">Top stage + morphing bottom parameter dock + right archive rail.</span>
+              </span>
+            </label>
+
+            <label class="radio-card" for="layout-theme-workbench">
+              <input
+                type="radio"
+                id="layout-theme-workbench"
+                name="layoutTheme"
+                value="split-workbench"
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">2. Three-Column Workbench</span>
+                <span class="radio-card-desc">Dedicated left scrollable parameter inspector + full-height portrait stage.</span>
+              </span>
+            </label>
+
+            <label class="radio-card" for="layout-theme-hud">
+              <input
+                type="radio"
+                id="layout-theme-hud"
+                name="layoutTheme"
+                value="canvas-hud"
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">3. Canvas-First Floating HUD</span>
+                <span class="radio-card-desc">Full-bleed darkroom canvas with collapsible floating glass composer &amp; blades.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <!-- Section 1: Endpoint Routing Mode & Saved Custom Endpoints Vault -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">1. Upstream Endpoint Mode &amp; Saved Endpoints Vault</legend>
           <div class="routing-mode-grid">
             <label class="radio-card" for="mode-auto-direct">
               <input
@@ -675,7 +1034,7 @@
               >
               <span class="radio-card-content">
                 <span class="radio-card-title">Auto Direct (Recommended)</span>
-                <span class="radio-card-desc">Routes Gemini models to Google Gemini API &amp; OpenAI models to OpenAI API.</span>
+                <span class="radio-card-desc">Routes Gemini, OpenAI, and NovelAI models to their official endpoints.</span>
               </span>
             </label>
 
@@ -705,6 +1064,19 @@
               </span>
             </label>
 
+            <label class="radio-card" for="mode-direct-novelai">
+              <input
+                type="radio"
+                id="mode-direct-novelai"
+                name="routingMode"
+                value="direct-novelai"
+              >
+              <span class="radio-card-content">
+                <span class="radio-card-title">Direct NovelAI</span>
+                <span class="radio-card-desc">Pins <code>image.novelai.net</code> (V5 &amp; V4.5)</span>
+              </span>
+            </label>
+
             <label class="radio-card" for="mode-custom">
               <input
                 type="radio"
@@ -713,8 +1085,8 @@
                 value="custom"
               >
               <span class="radio-card-content">
-                <span class="radio-card-title">Custom API Gateway</span>
-                <span class="radio-card-desc">Route through a custom proxy, enterprise gateway, or compatible base URL.</span>
+                <span class="radio-card-title">Ad-Hoc Custom Gateway</span>
+                <span class="radio-card-desc">Use a temporary custom base URL without saving to the vault.</span>
               </span>
             </label>
           </div>
@@ -737,6 +1109,79 @@
                   <option value="bearer">Bearer (Authorization: Bearer …)</option>
                   <option value="x-goog-api-key">Google Header (x-goog-api-key)</option>
                 </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Option 1: Server-Side AES-256-GCM Encrypted Custom Endpoints Vault -->
+          <div class="settings-subpanel">
+            <div class="field-label-row">
+              <span class="field-label">
+                <strong>Saved Custom Endpoints</strong>
+                <span class="quota-source-pill is-verified">Server AES-256-GCM Vault</span>
+              </span>
+              <span class="micro-field-label">Raw keys stay encrypted on server; browser holds opaque IDs only</span>
+            </div>
+
+            <div id="vault-endpoints-list" class="vault-endpoints-list"></div>
+
+            <div class="vault-add-box">
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label for="vault-ep-name" class="field-label">Profile Name</label>
+                  <input
+                    type="text"
+                    id="vault-ep-name"
+                    class="text-input"
+                    maxlength="80"
+                    placeholder="e.g. Local NovelAI Proxy, LiteLLM Gateway…"
+                  >
+                </div>
+                <div class="form-field">
+                  <label for="vault-ep-family" class="field-label">Provider Protocol &amp; Tools Layout</label>
+                  <select id="vault-ep-family" class="select-input">
+                    <option value="novelai">NovelAI (enables NovelAI V5/V4.5 layout &amp; tools)</option>
+                    <option value="openai">OpenAI Compatible (/images &amp; /responses)</option>
+                    <option value="gemini">Google Gemini Compatible (/v1beta)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label for="vault-ep-url" class="field-label">Endpoint Base URL</label>
+                  <input
+                    type="url"
+                    id="vault-ep-url"
+                    class="text-input mono-input"
+                    placeholder="https://nai-proxy.example.com"
+                  >
+                </div>
+                <div class="form-field">
+                  <label for="vault-ep-scheme" class="field-label">Auth Header Scheme</label>
+                  <select id="vault-ep-scheme" class="select-input">
+                    <option value="auto">Auto (match protocol)</option>
+                    <option value="bearer">Authorization: Bearer</option>
+                    <option value="x-goog-api-key">x-goog-api-key</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="vault-ep-key" class="field-label">
+                  Endpoint API Key / Token <span class="field-optional">(encrypted on save via AES-256-GCM; never returned to browser)</span>
+                </label>
+                <div class="masked-input-group">
+                  <input
+                    type="password"
+                    id="vault-ep-key"
+                    class="text-input mono-input"
+                    placeholder="pst-... / sk-... / AIza..."
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <button type="button" id="vault-save-ep-btn" class="btn-secondary">
+                    Seal &amp; Save Endpoint
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -763,22 +1208,48 @@
           </div>
         </fieldset>
 
-        <!-- Section 3: API Keys & Token Persistence -->
+        <!-- Section 3: API Keys, Google OAuth & Subscription Credentials -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">3. Authentication Tokens</legend>
+          <legend class="settings-legend">3. Authentication &amp; Subscription Credentials</legend>
 
           <div class="token-fields-stack">
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="gemini-auth-type" class="field-label">
+                  <span class="provider-dot provider-dot--gemini" aria-hidden="true"></span>
+                  Google Auth Method
+                </label>
+                <select id="gemini-auth-type" class="select-input">
+                  <option value="api-key">Gemini API Key (AIza… / Claimed AI Pro &amp; Ultra Credits)</option>
+                  <option value="oauth">Google OAuth 2.0 Bearer Token (ya29…)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="gemini-project-id-input" class="field-label">
+                  Google Cloud Project ID <span class="field-optional">(optional, for OAuth)</span>
+                </label>
+                <input
+                  type="text"
+                  id="gemini-project-id-input"
+                  class="text-input mono-input"
+                  placeholder="my-gcp-project-id"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+              </div>
+            </div>
+
             <div class="form-field">
               <label for="gemini-token-input" class="field-label">
                 <span class="provider-dot provider-dot--gemini" aria-hidden="true"></span>
-                Google Gemini API Key
+                Google Gemini API Key or OAuth Access Token
               </label>
               <div class="masked-input-group">
                 <input
                   type="password"
                   id="gemini-token-input"
                   class="text-input mono-input"
-                  placeholder="AIzaSy..."
+                  placeholder="AIzaSy... or ya29...."
                   autocomplete="off"
                   spellcheck="false"
                 >
@@ -786,7 +1257,7 @@
                   type="button"
                   id="toggle-gemini-token-vis"
                   class="token-vis-btn"
-                  aria-label="Show or hide Google Gemini API key"
+                  aria-label="Show or hide Google Gemini credential"
                 >Show</button>
               </div>
             </div>
@@ -794,7 +1265,7 @@
             <div class="form-field">
               <label for="openai-token-input" class="field-label">
                 <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
-                OpenAI API Key
+                OpenAI API Key <span class="field-optional">(supports ChatGPT Pro / Business linked credit orgs)</span>
               </label>
               <div class="masked-input-group">
                 <input
@@ -810,6 +1281,52 @@
                   id="toggle-openai-token-vis"
                   class="token-vis-btn"
                   aria-label="Show or hide OpenAI API key"
+                >Show</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="openai-admin-token-input" class="field-label">
+                <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
+                OpenAI Admin Usage Key <span class="field-optional">(optional sk-admin-… for live billing-cycle quota sync)</span>
+              </label>
+              <div class="masked-input-group">
+                <input
+                  type="password"
+                  id="openai-admin-token-input"
+                  class="text-input mono-input"
+                  placeholder="sk-admin-..."
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button
+                  type="button"
+                  id="toggle-openai-admin-token-vis"
+                  class="token-vis-btn"
+                  aria-label="Show or hide OpenAI Admin Usage key"
+                >Show</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="novelai-token-input" class="field-label">
+                <span class="provider-dot provider-dot--novelai" aria-hidden="true"></span>
+                NovelAI Persistent API Token <span class="field-optional">(pst-… for Direct image.novelai.net)</span>
+              </label>
+              <div class="masked-input-group">
+                <input
+                  type="password"
+                  id="novelai-token-input"
+                  class="text-input mono-input"
+                  placeholder="pst-..."
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button
+                  type="button"
+                  id="toggle-novelai-token-vis"
+                  class="token-vis-btn"
+                  aria-label="Show or hide NovelAI Persistent API token"
                 >Show</button>
               </div>
             </div>
@@ -848,9 +1365,222 @@
           </div>
         </fieldset>
 
-        <!-- Section 4: Data & Session Management -->
+        <!-- Section 4: Subscriptions & Quota Monitor -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">4. Session Archive &amp; Local Storage</legend>
+          <legend class="settings-legend">4. Subscriptions &amp; Quota Usage</legend>
+
+          <div class="subscription-info-banner">
+            <p class="subscription-info-text">
+              <strong>How subscription image quota connects:</strong> Direct consumer OAuth (<em>Sign in with ChatGPT</em> &amp; <em>Google AI Ultra coding pilot</em>) blocks image generation upstream. Instead, link your subscription to claim monthly API credits —
+              <a href="https://chatgpt.com/settings/billing" target="_blank" rel="noopener noreferrer">ChatGPT Pro/Business ($20–$500/mo)</a>
+              or
+              <a href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Google AI Pro/Ultra ($10–$100/mo)</a>
+              — and track live usage &amp; remaining allowance below.
+            </p>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="gemini-plan-select" class="field-label">Google Subscription Tier</label>
+              <select id="gemini-plan-select" class="select-input">
+                <option value="none">Standard API / Pay-as-you-go</option>
+                <option value="google-ai-free">Google AI Studio Free Tier</option>
+                <option value="google-ai-pro-10">Google AI Pro ($10/mo Claimed Credit)</option>
+                <option value="google-ai-ultra-40">Google AI Ultra 5x ($40/mo Claimed Credit)</option>
+                <option value="google-ai-ultra-100">Google AI Ultra 20x ($100/mo Claimed Credit)</option>
+                <option value="custom">Custom Image Quota Target</option>
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label for="openai-plan-select" class="field-label">OpenAI Subscription Tier</label>
+              <select id="openai-plan-select" class="select-input">
+                <option value="none">Standard API / Pay-as-you-go</option>
+                <option value="chatgpt-pro-100">ChatGPT Pro ($100/mo API Credit)</option>
+                <option value="chatgpt-pro-200">ChatGPT Pro ($200/mo API Credit)</option>
+                <option value="chatgpt-pro-500">ChatGPT Pro ($500/mo API Credit)</option>
+                <option value="chatgpt-business-20">ChatGPT Business Standard ($20/seat)</option>
+                <option value="chatgpt-business-100">ChatGPT Business Premium ($100/seat)</option>
+                <option value="custom">Custom Monthly USD / Image Target</option>
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label for="gemini-image-cap-input" class="field-label">
+                Gemini Monthly Image Target <span class="field-optional">(0 = uncapped)</span>
+              </label>
+              <input
+                type="number"
+                id="gemini-image-cap-input"
+                class="text-input mono-input"
+                min="0"
+                max="100000"
+                value="0"
+              >
+            </div>
+
+            <div class="form-field">
+              <label for="openai-image-cap-input" class="field-label">
+                OpenAI Monthly Image Target <span class="field-optional">(0 = uncapped)</span>
+              </label>
+              <input
+                type="number"
+                id="openai-image-cap-input"
+                class="text-input mono-input"
+                min="0"
+                max="100000"
+                value="0"
+              >
+            </div>
+
+            <div class="form-field">
+              <label for="novelai-tier-select" class="field-label">
+                NovelAI Tier Fallback <span class="field-optional">(used before live sync or on custom proxies)</span>
+              </label>
+              <select id="novelai-tier-select" class="select-input">
+                <option value="3" selected>Opus (Tier 3 · 10,000/mo + Free ≤1MP ≤28st)</option>
+                <option value="1">Tablet (Tier 1 · 1,000/mo)</option>
+                <option value="2">Scroll (Tier 2 · 1,000/mo)</option>
+                <option value="0">Paper / Pay-As-You-Go (Tier 0)</option>
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label for="novelai-manual-anlas-input" class="field-label">
+                NovelAI Fallback Anlas Balance <span class="field-optional">(overridden when /user/subscription syncs)</span>
+              </label>
+              <input
+                type="number"
+                id="novelai-manual-anlas-input"
+                class="text-input mono-input"
+                min="0"
+                max="1000000"
+                value="10000"
+              >
+            </div>
+          </div>
+
+          <div id="custom-usd-cap-wrap" class="form-field custom-usd-cap-wrap" hidden>
+            <label for="openai-usd-cap-input" class="field-label">Custom OpenAI Monthly USD Credit Budget ($)</label>
+            <input
+              type="number"
+              id="openai-usd-cap-input"
+              class="text-input mono-input"
+              min="0"
+              step="1"
+              value="0"
+            >
+          </div>
+
+          <div class="quota-actions-header">
+            <span class="micro-field-label">Quota Used &amp; Remaining</span>
+            <button type="button" id="sync-quota-btn" class="mini-btn">
+              Check Connection &amp; Sync Quota
+            </button>
+          </div>
+
+          <div id="quota-cards-grid" class="quota-cards-grid quota-cards-grid--3">
+            <div id="gemini-quota-card" class="quota-card"></div>
+            <div id="openai-quota-card" class="quota-card"></div>
+            <div id="novelai-quota-card" class="quota-card"></div>
+          </div>
+        </fieldset>
+
+        <!-- Section 5: Custom Download Filename Formats & Macros -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">5. Download Naming Format &amp; Macros</legend>
+
+          <label class="checkbox-card" for="enable-custom-naming-checkbox">
+            <input type="checkbox" id="enable-custom-naming-checkbox" class="studio-checkbox">
+            <span class="checkbox-card-copy">
+              <span class="checkbox-card-title">Enable custom naming format for image downloads</span>
+              <span class="checkbox-card-desc">
+                Applies date and metadata macros to both single-frame downloads and files inside <strong>Download All (.zip)</strong>.
+              </span>
+            </span>
+          </label>
+
+          <div id="custom-naming-fields" class="settings-subpanel" hidden>
+            <div class="form-field">
+              <div class="field-label-row">
+                <label for="naming-template-input" class="field-label">Filename Template</label>
+                <button type="button" id="reset-naming-template-btn" class="text-btn">Reset Default</button>
+              </div>
+              <input
+                type="text"
+                id="naming-template-input"
+                class="text-input mono-input"
+                maxlength="160"
+                placeholder="{date}_{provider}_{model}_{id}"
+                spellcheck="false"
+              >
+            </div>
+
+            <div class="naming-preview-box">
+              <span class="micro-field-label">Live Preview:</span>
+              <code id="naming-live-preview" class="naming-preview-code">2026-12-13_gemini_gemini-nano-banana-3_sample.png</code>
+            </div>
+
+            <div class="macro-chips-wrap">
+              <span class="micro-field-label">Click macro to insert:</span>
+              <div id="naming-macro-chips" class="macro-chips-list" role="group" aria-label="Filename macro tokens"></div>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- Section 6: Date Marking & Custom Session Categories -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">6. Date Marking &amp; Session Categorization</legend>
+
+          <label class="checkbox-card" for="enable-date-marking-checkbox">
+            <input type="checkbox" id="enable-date-marking-checkbox" class="studio-checkbox">
+            <span class="checkbox-card-copy">
+              <span class="checkbox-card-title">Enable date marking &amp; image categorization</span>
+              <span class="checkbox-card-desc">
+                Organizes session and archive images into collapsible groups by date (default) or custom categories you add.
+              </span>
+            </span>
+          </label>
+
+          <div id="date-marking-fields" class="settings-subpanel" hidden>
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="grouping-mode-select" class="field-label">Organize Images By</label>
+                <select id="grouping-mode-select" class="select-input">
+                  <option value="date">By Date (Default)</option>
+                  <option value="category">By Custom Category</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="settings-active-category-select" class="field-label">Default Category for New Images</label>
+                <select id="settings-active-category-select" class="select-input">
+                  <option value="">Date only (No category)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="settings-new-category-input" class="field-label">Custom Categories</label>
+              <div class="masked-input-group">
+                <input
+                  type="text"
+                  id="settings-new-category-input"
+                  class="text-input"
+                  maxlength="64"
+                  placeholder="e.g. Character Concepts, Product Shots, Storyboards…"
+                >
+                <button type="button" id="settings-add-category-btn" class="btn-secondary">
+                  Add Category
+                </button>
+              </div>
+              <div id="settings-category-tags" class="category-tags-list" aria-live="polite"></div>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- Section 7: Data & Session Management -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">7. Session Archive &amp; Local Storage</legend>
           <div class="storage-actions-row">
             <button type="button" id="settings-download-session-btn" class="btn-secondary">
               Download All Session Images (.zip)
@@ -878,6 +1608,27 @@
                 Cancel
               </button>
             </div>
+          </div>
+        </fieldset>
+
+        <!-- Section 8: Stats -->
+        <fieldset id="settings-stats-section" class="settings-fieldset">
+          <legend class="settings-legend">8. Stats</legend>
+          <div class="stats-readout-card">
+            <div class="stats-readout-main">
+              <span id="server-generations-count" class="stats-big-number">0</span>
+              <div class="stats-readout-copy">
+                <span id="server-generations-label" class="stats-primary-text">
+                  generations completed since starting the server
+                </span>
+                <span id="server-stats-meta" class="stats-secondary-text">
+                  0 images produced in current server uptime
+                </span>
+              </div>
+            </div>
+            <button type="button" id="refresh-stats-btn" class="mini-btn" title="Refresh server stats">
+              Refresh
+            </button>
           </div>
         </fieldset>
       </div>
