@@ -55,6 +55,11 @@
   --openai-soft: rgba(52, 211, 153, 0.14);
   --openai-border: rgba(52, 211, 153, 0.38);
 
+  /* NovelAI (Diffusion V5 & V4.5 Family) — Optical Rose / Magenta Safelight */
+  --novelai-accent: #f472b6;
+  --novelai-soft: rgba(244, 114, 182, 0.14);
+  --novelai-border: rgba(244, 114, 182, 0.40);
+
   /* ─── 5. Semantic Status Tokens ──────────────────────────────────────── */
   --status-success: #34d399;
   --status-success-soft: rgba(52, 211, 153, 0.14);

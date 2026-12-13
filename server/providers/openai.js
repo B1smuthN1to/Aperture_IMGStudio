@@ -88,6 +88,14 @@ function parseOpenAiError(status, payload, rawText) {
   }
 
   if (status === 429) {
+    if (code === "credit_balance_exhausted" || /credit_balance_exhausted/i.test(msg)) {
+      return new ProviderApiError({
+        code: "rate_limited",
+        message: msg,
+        hint: "Your monthly ChatGPT subscription API credit grant (or prepaid balance) is exhausted. Add credits or wait for your subscription cycle renewal in OpenAI Billing.",
+        status: 429,
+      });
+    }
     return new ProviderApiError({
       code: "rate_limited",
       message: msg,
@@ -104,6 +112,34 @@ function parseOpenAiError(status, payload, rawText) {
   });
 }
 
+function extractOpenAiRateHeaders(headers) {
+  if (!headers || typeof headers.get !== "function") return null;
+  const limitReq = headers.get("x-ratelimit-limit-requests");
+  const remReq = headers.get("x-ratelimit-remaining-requests");
+  const resetReq = headers.get("x-ratelimit-reset-requests");
+  const limitTok = headers.get("x-ratelimit-limit-tokens");
+  const remTok = headers.get("x-ratelimit-remaining-tokens");
+  if (!limitReq && !remReq && !limitTok && !remTok) return null;
+  return {
+    limitRequests: limitReq !== null ? Number(limitReq) : null,
+    remainingRequests: remReq !== null ? Number(remReq) : null,
+    resetRequests: resetReq || null,
+    limitTokens: limitTok !== null ? Number(limitTok) : null,
+    remainingTokens: remTok !== null ? Number(remTok) : null,
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+function extractOpenAiUsagePayload(payload) {
+  const u = payload?.usage;
+  if (!u || typeof u !== "object") return null;
+  return {
+    inputTokens: Number(u.input_tokens) || 0,
+    outputTokens: Number(u.output_tokens) || 0,
+    totalTokens: Number(u.total_tokens) || 0,
+  };
+}
+
 async function postJsonOrThrow(url, headers, body, timeoutMs = 240_000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -117,6 +153,7 @@ async function postJsonOrThrow(url, headers, body, timeoutMs = 240_000) {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    const rateLimits = extractOpenAiRateHeaders(res.headers);
     const rawText = await res.text();
     let payload = null;
     try {
@@ -126,6 +163,12 @@ async function postJsonOrThrow(url, headers, body, timeoutMs = 240_000) {
     }
     if (!res.ok) {
       throw parseOpenAiError(res.status, payload, rawText);
+    }
+    if (payload && typeof payload === "object") {
+      Object.defineProperty(payload, "__rateLimits", {
+        value: rateLimits,
+        enumerable: false,
+      });
     }
     return payload;
   } catch (err) {
@@ -287,6 +330,8 @@ export async function generateWithOpenAi({
     const images = [];
     const warnings = [];
     let firstErr = null;
+    let latestRateLimits = null;
+    let totalUsageTokens = 0;
 
     for (const outcome of settled) {
       if (outcome.status === "rejected") {
@@ -295,6 +340,9 @@ export async function generateWithOpenAi({
         continue;
       }
       const resp = outcome.value;
+      if (resp?.__rateLimits) latestRateLimits = resp.__rateLimits;
+      const usage = extractOpenAiUsagePayload(resp);
+      if (usage) totalUsageTokens += usage.totalTokens;
       const outputs = Array.isArray(resp?.output) ? resp.output : [];
       const imgCalls = outputs.filter((o) => o.type === "image_generation_call" && o.result);
       const msgTexts = outputs
@@ -333,6 +381,10 @@ export async function generateWithOpenAi({
       warnings: images.length < effectiveCount ? warnings : [],
       resolvedUrl: endpointUrl,
       transport: "responses",
+      telemetry: {
+        rateLimits: latestRateLimits,
+        usageTokens: totalUsageTokens || null,
+      },
     };
   }
 
@@ -387,6 +439,10 @@ export async function generateWithOpenAi({
       warnings: [],
       resolvedUrl: endpointUrl,
       transport: "images/edits",
+      telemetry: {
+        rateLimits: payload?.__rateLimits || null,
+        usageTokens: extractOpenAiUsagePayload(payload)?.totalTokens || null,
+      },
     };
   }
 
@@ -422,6 +478,10 @@ export async function generateWithOpenAi({
     warnings: [],
     resolvedUrl: endpointUrl,
     transport: "images/generations",
+    telemetry: {
+      rateLimits: payload?.__rateLimits || null,
+      usageTokens: extractOpenAiUsagePayload(payload)?.totalTokens || null,
+    },
   };
 }
 
@@ -459,4 +519,134 @@ async function extractImagesFromImagesApiResponse(payload, defaultMimeType, requ
   }
 
   return images;
+}
+
+/**
+ * Probes OpenAI credential connectivity, rate-limit headers, and (when an
+ * `sk-admin-...` Admin API key is supplied) billing-cycle image usage & USD spend
+ * via `/v1/organization/usage/images` and `/v1/organization/costs`.
+ */
+export async function probeOpenAiQuota({
+  token = "",
+  adminToken = "",
+  routing = {},
+  now = new Date(),
+} = {}) {
+  const baseUrl =
+    routing.mode === "custom" && routing.customEndpoint
+      ? normalizeOpenAiBaseUrl(routing.customEndpoint)
+      : "https://api.openai.com/v1";
+
+  const authScheme =
+    routing.mode === "custom" ? routing.customAuthScheme || "auto" : "bearer";
+
+  const result = {
+    provider: "openai",
+    connected: false,
+    authVerified: false,
+    orgUsageVerified: false,
+    orgUsageNote: null,
+    monthImagesUsed: null,
+    monthRequestsUsed: null,
+    monthSpendUsd: null,
+    rateLimits: null,
+    checkedAt: new Date().toISOString(),
+  };
+
+  const primaryKey = (token || adminToken || "").trim();
+  if (primaryKey) {
+    try {
+      const res = await fetch(`${baseUrl}/models`, {
+        method: "GET",
+        headers: buildAuthHeaders(primaryKey, authScheme),
+        signal: AbortSignal.timeout(12_000),
+      });
+      result.rateLimits = extractOpenAiRateHeaders(res.headers);
+      if (res.ok) {
+        result.connected = true;
+        result.authVerified = true;
+      } else {
+        result.orgUsageNote = `OpenAI key check returned HTTP ${res.status}.`;
+      }
+    } catch (err) {
+      result.orgUsageNote = `Unable to reach ${baseUrl}/models (${err?.message || "network error"}).`;
+    }
+  }
+
+  const effectiveAdminKey = (adminToken || "").trim();
+  if (!effectiveAdminKey) {
+    if (!result.orgUsageNote) {
+      result.orgUsageNote =
+        "Enter an OpenAI Admin Key (sk-admin-…) to query live organization billing-cycle image counts & USD credit spend, or use the Studio Monthly Quota tracker.";
+    }
+    return result;
+  }
+
+  const startOfMonthUnix = Math.floor(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0) / 1000
+  );
+  const adminHeaders = buildAuthHeaders(effectiveAdminKey, "bearer");
+
+  try {
+    const [imgRes, costRes] = await Promise.all([
+      fetch(
+        `${baseUrl}/organization/usage/images?start_time=${startOfMonthUnix}&bucket_width=1d&limit=31`,
+        {
+          method: "GET",
+          headers: adminHeaders,
+          signal: AbortSignal.timeout(15_000),
+        }
+      ),
+      fetch(
+        `${baseUrl}/organization/costs?start_time=${startOfMonthUnix}&bucket_width=1d&limit=31`,
+        {
+          method: "GET",
+          headers: adminHeaders,
+          signal: AbortSignal.timeout(15_000),
+        }
+      ),
+    ]);
+
+    if (imgRes.ok) {
+      const imgJson = await imgRes.json();
+      let imagesCount = 0;
+      let reqCount = 0;
+      for (const bucket of Array.isArray(imgJson?.data) ? imgJson.data : []) {
+        for (const row of Array.isArray(bucket?.results) ? bucket.results : []) {
+          imagesCount += Number(row.images) || 0;
+          reqCount += Number(row.num_model_requests) || 0;
+        }
+      }
+      result.monthImagesUsed = imagesCount;
+      result.monthRequestsUsed = reqCount;
+      result.orgUsageVerified = true;
+      result.connected = true;
+    } else if (imgRes.status === 401 || imgRes.status === 403) {
+      result.orgUsageNote =
+        "Admin Usage API rejected key (requires an Organization Admin key starting with sk-admin-…).";
+    }
+
+    if (costRes.ok) {
+      const costJson = await costRes.json();
+      let usdTotal = 0;
+      for (const bucket of Array.isArray(costJson?.data) ? costJson.data : []) {
+        for (const row of Array.isArray(bucket?.results) ? bucket.results : []) {
+          const val = Number(row?.amount?.value ?? row?.amount ?? 0);
+          if (!Number.isNaN(val)) usdTotal += val;
+        }
+      }
+      result.monthSpendUsd = Math.round(usdTotal * 10000) / 10000;
+      result.orgUsageVerified = true;
+      result.connected = true;
+    }
+
+    if (result.orgUsageVerified) {
+      result.orgUsageNote =
+        "Verified live from OpenAI Organization Usage & Costs API for the current UTC month.";
+    }
+  } catch (err) {
+    result.orgUsageNote = `OpenAI Organization Usage probe failed: ${err?.message || "network error"}`;
+  }
+
+  return result;
 }

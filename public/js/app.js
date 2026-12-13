@@ -11,11 +11,37 @@ import {
   getModelCapabilities,
   getModelsByProvider,
   resolveOpenAiSizeAndQuality,
+  resolveNovelAiDimensions,
 } from "/shared/models.js";
 
 import {
+  NAI_TIERS,
+  DIRECTOR_TOOLS,
+  EMOTION_MOODS,
+  estimateNovelAiAnlas,
+  estimateDirectorToolAnlas,
+  estimateUpscaleAnlas,
+  computeNovelAiQuotaCapacity,
+} from "/shared/anlas.js";
+
+import {
+  DEFAULT_NAMING_TEMPLATE,
+  NAMING_MACROS,
+  formatDateKey,
+  formatDateSectionHeading,
+  formatDownloadFilename,
+} from "/shared/naming.js";
+
+import {
+  SUBSCRIPTION_PLANS,
   state,
+  setLayoutTheme,
   updateRoutingAndTokens,
+  updateSubscriptionPrefs,
+  updateOrganizationPrefs,
+  addCustomCategory,
+  removeCustomCategory,
+  getAllAvailableCategories,
   setParameterToggle,
   getEffectiveMaxImages,
   selectModel,
@@ -30,11 +56,19 @@ import {
 import {
   ApiError,
   fetchHealth,
+  fetchStats,
+  probeQuota,
+  fetchSavedEndpoints,
+  saveVaultEndpoint,
+  deleteVaultEndpoint,
+  runNovelAiDirectorTool,
+  runNovelAiUpscale,
   fetchModels,
   fetchHistory,
   generateImages,
   deleteAllHistory,
   deleteHistoryItem,
+  updateHistoryItemCategory,
   triggerSessionZipDownload,
 } from "./api.js";
 
@@ -249,6 +283,14 @@ function cacheDom() {
     "provider-tabs",
     "model-select",
     "model-tier-badge",
+    "saved-endpoint-switcher",
+    "header-quota-wrap",
+    "header-quota-pill",
+    "header-quota-label",
+    "header-quota-fill",
+    "header-anlas-cost-badge",
+    "header-quota-popover",
+    "header-quota-popover-body",
     "route-status-pill",
     "download-session-btn",
     "session-count-badge",
@@ -273,6 +315,18 @@ function cacheDom() {
     "zoom-reset-btn",
     "zoom-in-btn",
     "toggle-checkerboard-btn",
+    "nai-director-toolbar",
+    "nai-director-options-bar",
+    "nai-director-active-label",
+    "nai-director-emotion-select",
+    "nai-director-defry-select",
+    "nai-director-prompt-input",
+    "nai-director-apply-btn",
+    "nai-director-cancel-btn",
+    "stage-upscale-group",
+    "upscale-option-select",
+    "stage-upscale-btn",
+    "stage-upscale-label",
     "use-as-ref-btn",
     "download-current-btn",
     "preview-meta-bar",
@@ -280,9 +334,17 @@ function cacheDom() {
 
     // Prompt & Capability Controls
     "generation-form",
+    "hud-toggle-params-btn",
+    "nai-subtabs-bar",
+    "nai-char-tab-count",
+    "nai-version-diff-badge",
     "prompt-input",
     "prompt-char-count",
+    "nai-uc-field",
+    "nai-uc-preset-select",
+    "nai-uc-input",
     "generate-btn",
+    "generate-anlas-badge",
     "ref-upload-section",
     "ref-unsupported-note",
     "ref-dropzone",
@@ -308,13 +370,56 @@ function cacheDom() {
     "image-count-plus",
     "image-count-max-hint",
     "model-description-bar",
-
+    "nai-advanced-grid",
+    "nai-panel-sampler",
+    "nai-steps-readout",
+    "nai-steps-input",
+    "nai-scale-input",
+    "nai-sampler-select",
+    "nai-noise-select",
+    "nai-panel-refs",
+    "nai-ref-cost-hint",
+    "nai-ref-mode-select",
+    "nai-precise-type-select",
+    "nai-outfit-option",
+    "nai-precise-controls",
+    "nai-precise-strength-val",
+    "nai-precise-strength-input",
+    "nai-prefer-outfit-wrap",
+    "nai-prefer-outfit-checkbox",
+    "nai-precise-fidelity-wrap",
+    "nai-precise-fidelity-val",
+    "nai-precise-fidelity-input",
+    "nai-vibe-controls",
+    "nai-vibe-strength-val",
+    "nai-vibe-strength-input",
+    "nai-vibe-info-val",
+    "nai-vibe-info-input",
+    "nai-img2img-controls",
+    "nai-img2img-strength-val",
+    "nai-img2img-strength-input",
+    "nai-img2img-noise-val",
+    "nai-img2img-noise-input",
+    "nai-panel-chars",
+    "nai-use-coords-checkbox",
+    "nai-char-max-hint",
+    "nai-add-char-btn",
+    "nai-char-pad",
+    "nai-char-list",
     // Persistent History Section
     "history-panel",
     "close-history-btn",
     "history-filter-all",
     "history-filter-session",
     "history-search-input",
+    "archive-toggle-marking",
+    "archive-grouping-switch",
+    "group-by-date-btn",
+    "group-by-category-btn",
+    "archive-category-toolbar",
+    "active-category-select",
+    "quick-add-category-input",
+    "quick-add-category-btn",
     "history-count-label",
     "history-download-session-btn",
     "history-clear-all-btn",
@@ -329,30 +434,75 @@ function cacheDom() {
     "settings-backdrop",
     "close-settings-btn",
     "settings-form",
+    "layout-theme-adaptive",
+    "layout-theme-workbench",
+    "layout-theme-hud",
     "mode-auto-direct",
     "mode-direct-gemini",
     "mode-direct-openai",
+    "mode-direct-novelai",
     "mode-custom",
     "custom-endpoint-fields",
     "custom-endpoint-url",
     "custom-auth-scheme",
+    "vault-endpoints-list",
+    "vault-ep-name",
+    "vault-ep-family",
+    "vault-ep-url",
+    "vault-ep-scheme",
+    "vault-ep-key",
+    "vault-save-ep-btn",
     "gemini-transport-select",
     "openai-transport-select",
+    "gemini-auth-type",
+    "gemini-project-id-input",
     "openai-token-input",
     "toggle-openai-token-vis",
+    "openai-admin-token-input",
+    "toggle-openai-admin-token-vis",
     "gemini-token-input",
     "toggle-gemini-token-vis",
+    "novelai-token-input",
+    "toggle-novelai-token-vis",
     "custom-token-input",
     "toggle-custom-token-vis",
     "remember-tokens-checkbox",
+    "gemini-plan-select",
+    "openai-plan-select",
+    "gemini-image-cap-input",
+    "openai-image-cap-input",
+    "novelai-tier-select",
+    "novelai-manual-anlas-input",
+    "custom-usd-cap-wrap",
+    "openai-usd-cap-input",
+    "sync-quota-btn",
+    "gemini-quota-card",
+    "openai-quota-card",
+    "novelai-quota-card",
+    "custom-naming-fields",
+    "naming-template-input",
+    "reset-naming-template-btn",
+    "naming-live-preview",
+    "naming-macro-chips",
+    "enable-date-marking-checkbox",
+    "date-marking-fields",
+    "grouping-mode-select",
+    "settings-active-category-select",
+    "settings-new-category-input",
+    "settings-add-category-btn",
+    "settings-category-tags",
     "settings-download-session-btn",
     "settings-delete-history-btn",
     "settings-delete-confirm",
     "settings-confirm-delete-btn",
     "settings-cancel-delete-btn",
+    "settings-stats-section",
+    "server-generations-count",
+    "server-generations-label",
+    "server-stats-meta",
+    "refresh-stats-btn",
     "save-settings-btn",
     "settings-status-msg",
-
     // Toast Region
     "toast-region",
   ];
@@ -362,6 +512,7 @@ function cacheDom() {
     dom[camel] = document.getElementById(id);
   }
   dom.historyDrawerScrim = document.querySelector(".history-drawer-scrim");
+  dom.controlsDock = document.querySelector(".controls-dock");
 }
 
 // Runtime UI state (timers, modal focus restoration, in-flight flags)
@@ -642,6 +793,18 @@ function computeResolvedDimensionsHint(modelCap) {
     const sizeLabel =
       solved.size === "auto" ? "Auto" : formatDimensionsLabel(solved.size);
     return `${sizeLabel} · ${solved.quality}`;
+  }
+
+  if (modelCap.provider === "novelai") {
+    const ratio = state.aspectRatioEnabled
+      ? state.aspectRatio
+      : modelCap.defaultAspectRatio || "2:3";
+    const resTier = state.resolutionEnabled
+      ? state.resolution
+      : modelCap.defaultResolution || "Normal";
+    const dims = resolveNovelAiDimensions(ratio, resTier);
+    const freeTag = dims.width * dims.height <= 1_048_576 ? "≤1MP Opus" : ">1MP Paid";
+    return `${dims.width}×${dims.height} · ${freeTag}`;
   }
 
   // Google Gemini models
@@ -958,10 +1121,13 @@ function renderReferenceControls(modelCap) {
   }
 
   updatePreviewActionButtons();
+  renderNovelAiControls(modelCap);
+  renderHeaderQuotaAndAnlas();
 }
 
 function renderAllCapabilityControls() {
   const modelCap = getModelCapabilities(state.model);
+  document.documentElement.dataset.provider = state.provider;
   renderProviderAndModelControls();
   renderAspectRatioControls(modelCap);
   renderResolutionControls(modelCap);
@@ -969,6 +1135,807 @@ function renderAllCapabilityControls() {
   renderToolsControls(modelCap);
   renderImageCountControls(modelCap);
   renderReferenceControls(modelCap);
+}
+
+// ─── NovelAI Specialized Controls, Upscale & Anlas Tracker ─────────────────
+
+let isQuotaPopoverPinned = false;
+
+function getEffectiveNovelAiTierAndBalance() {
+  const upstreamNai = state.quota.upstream?.novelai || state.quota.latestTelemetry?.novelai;
+  if (upstreamNai && upstreamNai.authVerified) {
+    return {
+      isLiveVerified: true,
+      tier: Number(upstreamNai.tier) || 0,
+      active: Boolean(upstreamNai.active),
+      fixedAnlas: Number(upstreamNai.fixedAnlas) || 0,
+      purchasedAnlas: Number(upstreamNai.purchasedAnlas) || 0,
+      v5Usage: upstreamNai.v5Usage || null,
+      note: upstreamNai.quotaNote || "Verified from /user/subscription.",
+    };
+  }
+  const fallbackTier = Number(state.subscription.novelaiFallbackTier ?? 3);
+  const fallbackBalance = Number(state.subscription.novelaiFallbackAnlas ?? 10000);
+  const tierInfo = NAI_TIERS[fallbackTier] || NAI_TIERS[0];
+  return {
+    isLiveVerified: false,
+    tier: tierInfo.tier,
+    active: tierInfo.tier > 0,
+    fixedAnlas: tierInfo.monthlyFixedAnlas > 0 ? Math.min(fallbackBalance, tierInfo.monthlyFixedAnlas) : 0,
+    purchasedAnlas:
+      tierInfo.monthlyFixedAnlas > 0
+        ? Math.max(0, fallbackBalance - tierInfo.monthlyFixedAnlas)
+        : fallbackBalance,
+    v5Usage: tierInfo.tier >= 3 ? { percent: 100, isNegative: false, timeUntilNextPercent: 7888 } : null,
+    note: "Estimated using fallback tier/balance (enter pst-… token & click Sync Quota for live balance).",
+  };
+}
+
+function computeCurrentNovelAiEstimate(modelCap = getModelCapabilities(state.model)) {
+  const ratio = state.aspectRatioEnabled
+    ? state.aspectRatio
+    : modelCap.defaultAspectRatio || "2:3";
+  const resTier = state.resolutionEnabled
+    ? state.resolution
+    : modelCap.defaultResolution || "Normal";
+  const dims =
+    modelCap.provider === "novelai"
+      ? resolveNovelAiDimensions(ratio, resTier)
+      : { width: 832, height: 1216 };
+  const acct = getEffectiveNovelAiTierAndBalance();
+  const nai = state.naiOptions;
+  const refCount = state.referenceImages.length;
+
+  const isImg2Img = refCount > 0 && nai.referenceMode === "img2img";
+  const preciseRefCount = refCount > 0 && nai.referenceMode === "precise" ? refCount : 0;
+  const vibeCount = refCount > 0 && nai.referenceMode === "vibe" ? refCount : 0;
+
+  const estimate = estimateNovelAiAnlas({
+    model: modelCap.provider === "novelai" ? modelCap.id : "nai-diffusion-5-full",
+    width: dims.width,
+    height: dims.height,
+    steps: nai.steps,
+    count: state.count,
+    tier: acct.tier,
+    subscriptionActive: acct.active,
+    strength: isImg2Img ? nai.img2imgStrength : 1.0,
+    action: isImg2Img ? "img2img" : "generate",
+    preciseRefCount,
+    vibeCount,
+    uncachedVibeCount: 0,
+    v5BatteryNegative: Boolean(acct.v5Usage?.isNegative),
+  });
+
+  const capacity = computeNovelAiQuotaCapacity({
+    tier: acct.tier,
+    subscriptionActive: acct.active,
+    fixedAnlas: acct.fixedAnlas,
+    purchasedAnlas: acct.purchasedAnlas,
+    customAnlasBaseline: Math.max(1000, acct.fixedAnlas + acct.purchasedAnlas),
+    v5Usage: acct.v5Usage,
+    currentEstimate: estimate,
+  });
+
+  return { dims, acct, estimate, capacity };
+}
+
+function renderNovelAiCharacters(modelCap) {
+  const isV5 = modelCap.id.startsWith("nai-diffusion-5");
+  const maxChars = isV5 ? 22 : 6;
+  if (state.naiOptions.characters.length > maxChars) {
+    state.naiOptions.characters = state.naiOptions.characters.slice(0, maxChars);
+  }
+  const chars = state.naiOptions.characters;
+  if (state.naiOptions.selectedCharIndex >= chars.length) {
+    state.naiOptions.selectedCharIndex = Math.max(0, chars.length - 1);
+  }
+
+  if (dom.naiCharTabCount) {
+    dom.naiCharTabCount.textContent = `${chars.length}/${maxChars}`;
+  }
+  if (dom.naiCharMaxHint) {
+    dom.naiCharMaxHint.textContent = `${chars.length} / ${maxChars} slots (${isV5 ? "V5" : "V4.5"})`;
+  }
+  if (dom.naiUseCoordsCheckbox) {
+    dom.naiUseCoordsCheckbox.checked = Boolean(state.naiOptions.useCoords);
+  }
+
+  if (dom.naiCharPad) {
+    dom.naiCharPad.innerHTML = chars
+      .map((c, idx) => {
+        const xPct = Math.round(Math.max(0.05, Math.min(0.95, Number(c.x) || 0.5)) * 100);
+        const yPct = Math.round(Math.max(0.08, Math.min(0.92, Number(c.y) || 0.5)) * 100);
+        const sel = idx === state.naiOptions.selectedCharIndex;
+        return `<span class="nai-char-pin${sel ? " is-selected" : ""}" style="left:${xPct}%;top:${yPct}%">C${
+          idx + 1
+        }</span>`;
+      })
+      .join("");
+  }
+
+  if (dom.naiCharList) {
+    if (chars.length === 0) {
+      dom.naiCharList.innerHTML = `<span class="control-muted-note">Click "+ Add Character" or click the 2D grid to position up to ${maxChars} characters.</span>`;
+    } else {
+      dom.naiCharList.innerHTML = chars
+        .map((c, idx) => {
+          const sel = idx === state.naiOptions.selectedCharIndex;
+          return `<div class="nai-char-row${sel ? " is-selected" : ""}" data-char-idx="${idx}">
+            <button type="button" class="mini-btn" data-select-char="${idx}" title="Select pin C${
+            idx + 1
+          }">C${idx + 1} (${Number(c.x).toFixed(2)},${Number(c.y).toFixed(2)})</button>
+            <input type="text" class="compact-input" data-char-prompt="${idx}" value="${escapeHtml(
+            c.prompt || ""
+          )}" placeholder="Character ${idx + 1} tags (e.g. 1girl, silver hair)…">
+            <input type="text" class="compact-input" data-char-uc="${idx}" value="${escapeHtml(
+            c.uc || ""
+          )}" placeholder="Char UC (optional)…">
+            <button type="button" class="mini-btn mini-btn--danger" data-remove-char="${idx}" aria-label="Remove character ${
+            idx + 1
+          }">×</button>
+          </div>`;
+        })
+        .join("");
+    }
+  }
+}
+
+function renderNovelAiControls(modelCap = getModelCapabilities(state.model)) {
+  const isNai = modelCap.provider === "novelai";
+  const isV5 = modelCap.id.startsWith("nai-diffusion-5");
+  const isV5Medium = modelCap.id === "nai-diffusion-5-full-medium";
+  const nai = state.naiOptions;
+
+  setVisible(dom.naiDirectorToolbar, isNai);
+  if (!isNai) {
+    setVisible(dom.naiDirectorOptionsBar, false);
+  }
+  setVisible(dom.naiSubtabsBar, isNai);
+  setVisible(dom.naiUcField, isNai);
+  setVisible(dom.naiAdvancedGrid, isNai);
+  setVisible(dom.generateAnlasBadge, isNai);
+
+  // Populate Emotion moods once
+  if (dom.naiDirectorEmotionSelect && dom.naiDirectorEmotionSelect.options.length === 0) {
+    dom.naiDirectorEmotionSelect.innerHTML = EMOTION_MOODS.map(
+      (m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`
+    ).join("");
+  }
+
+  if (!isNai) {
+    renderUpscaleControls(modelCap);
+    return;
+  }
+
+  if (dom.naiVersionDiffBadge) {
+    const routingInfo = resolveEffectiveRouting("novelai");
+    const viaProxy = routingInfo.savedProfile ? ` · ${routingInfo.savedProfile.name}` : "";
+    dom.naiVersionDiffBadge.textContent = isV5
+      ? `V5${viaProxy}: 32-ch VAE · Outfit Ref · 22 Chars · 1.5× Anlas`
+      : `V4.5${viaProxy}: Fidelity Slider · Inpaint+Ref · 6 Chars · 1.0× Anlas`;
+  }
+
+  // Sub-tab filtering
+  const tab = nai.activeSubtab || "all";
+  if (dom.naiSubtabsBar) {
+    for (const btn of dom.naiSubtabsBar.querySelectorAll("[data-nai-tab]")) {
+      btn.classList.toggle("is-active", btn.dataset.naiTab === tab);
+    }
+  }
+  setVisible(dom.naiPanelSampler, tab === "all" || tab === "sampler");
+  setVisible(dom.naiPanelRefs, tab === "all" || tab === "refs");
+  setVisible(dom.naiPanelChars, tab === "all" || tab === "chars");
+
+  // Steps, Scale, Sampler, Noise
+  if (dom.naiStepsInput) {
+    dom.naiStepsInput.disabled = isV5Medium;
+    dom.naiStepsInput.value = String(isV5Medium ? 14 : nai.steps);
+  }
+  if (dom.naiScaleInput) {
+    dom.naiScaleInput.value = String(nai.scale);
+  }
+  if (dom.naiStepsReadout) {
+    const st = isV5Medium ? "14 (Medium fixed)" : `${nai.steps} steps`;
+    dom.naiStepsReadout.textContent = `${st} · CFG ${Number(nai.scale).toFixed(1)}`;
+  }
+  if (dom.naiSamplerSelect) dom.naiSamplerSelect.value = nai.sampler;
+  if (dom.naiNoiseSelect) dom.naiNoiseSelect.value = nai.noiseSchedule;
+  if (dom.naiUcPresetSelect) dom.naiUcPresetSelect.value = String(nai.ucPreset);
+  if (dom.naiUcInput && dom.naiUcInput.value !== nai.negativePrompt) {
+    dom.naiUcInput.value = nai.negativePrompt;
+  }
+
+  // Reference Mode & V5 vs V4.5 Precise Reference differences
+  if (dom.naiRefModeSelect) dom.naiRefModeSelect.value = nai.referenceMode;
+  if (dom.naiOutfitOption) {
+    dom.naiOutfitOption.disabled = !isV5;
+    dom.naiOutfitOption.hidden = !isV5;
+    if (!isV5 && nai.preciseRefType === "outfit") {
+      nai.preciseRefType = "character&style";
+    }
+  }
+  if (dom.naiPreciseTypeSelect) {
+    dom.naiPreciseTypeSelect.value = nai.preciseRefType;
+    setVisible(dom.naiPreciseTypeSelect, nai.referenceMode === "precise");
+  }
+
+  setVisible(dom.naiPreciseControls, nai.referenceMode === "precise");
+  setVisible(dom.naiVibeControls, nai.referenceMode === "vibe");
+  setVisible(dom.naiImg2imgControls, nai.referenceMode === "img2img");
+
+  if (dom.naiPreciseStrengthInput) {
+    dom.naiPreciseStrengthInput.max = isV5 ? "5" : "1";
+    dom.naiPreciseStrengthInput.step = isV5 ? "0.1" : "0.05";
+    if (!isV5 && nai.preciseStrength > 1) nai.preciseStrength = 1.0;
+    dom.naiPreciseStrengthInput.value = String(nai.preciseStrength);
+  }
+  if (dom.naiPreciseStrengthVal) {
+    dom.naiPreciseStrengthVal.textContent = Number(nai.preciseStrength).toFixed(2);
+  }
+
+  const showPreferOutfit =
+    isV5 &&
+    (nai.preciseRefType === "character" || nai.preciseRefType === "character&style");
+  setVisible(dom.naiPreferOutfitWrap, showPreferOutfit);
+  if (dom.naiPreferOutfitCheckbox) {
+    dom.naiPreferOutfitCheckbox.checked = Boolean(nai.preferSameOutfit);
+  }
+  setVisible(dom.naiPreciseFidelityWrap, !isV5);
+  if (dom.naiPreciseFidelityInput) {
+    dom.naiPreciseFidelityInput.value = String(nai.preciseFidelity);
+  }
+  if (dom.naiPreciseFidelityVal) {
+    dom.naiPreciseFidelityVal.textContent = Number(nai.preciseFidelity).toFixed(2);
+  }
+
+  if (dom.naiVibeStrengthVal) dom.naiVibeStrengthVal.textContent = Number(nai.vibeStrength).toFixed(2);
+  if (dom.naiVibeInfoVal) dom.naiVibeInfoVal.textContent = Number(nai.vibeInfoExtracted).toFixed(2);
+  if (dom.naiImg2imgStrengthVal) dom.naiImg2imgStrengthVal.textContent = Number(nai.img2imgStrength).toFixed(2);
+  if (dom.naiImg2imgNoiseVal) dom.naiImg2imgNoiseVal.textContent = Number(nai.img2imgNoise).toFixed(2);
+
+  const { estimate } = computeCurrentNovelAiEstimate(modelCap);
+  if (dom.naiRefCostHint) {
+    const sur = estimate.preciseRefAnlas + estimate.vibeOverageAnlas;
+    dom.naiRefCostHint.textContent = `+${sur} Anlas`;
+  }
+
+  renderNovelAiCharacters(modelCap);
+  renderUpscaleControls(modelCap);
+}
+
+function renderUpscaleControls(modelCap = getModelCapabilities(state.model)) {
+  const activeItem = getActiveHistoryItem();
+  const hasImage = Boolean(activeItem) && !state.isGenerating;
+  const sel = dom.upscaleOptionSelect;
+  const btn = dom.stageUpscaleBtn;
+  const lbl = dom.stageUpscaleLabel;
+  if (!sel || !btn) return;
+
+  const prevVal = sel.value;
+  if (modelCap.provider === "novelai") {
+    let w = 832;
+    let h = 1216;
+    if (activeItem?.dimensions && /^\d+x\d+$/i.test(activeItem.dimensions)) {
+      const [aw, ah] = activeItem.dimensions.split(/x/i).map(Number);
+      if (aw > 0 && ah > 0) {
+        w = aw;
+        h = ah;
+      }
+    }
+    const upCost = estimateUpscaleAnlas(w, h);
+    sel.innerHTML = [
+      `<option value="nai-4x">Neural 4× (/ai/upscale)</option>`,
+      `<option value="nai-enhance">Enhance 1.5× (Img2Img)</option>`,
+    ].join("");
+    if (prevVal === "nai-enhance") sel.value = "nai-enhance";
+    if (lbl) {
+      lbl.textContent = sel.value === "nai-enhance" ? "Enhance" : `Upscale · ${upCost}A`;
+    }
+    sel.disabled = !hasImage;
+    btn.disabled = !hasImage;
+  } else {
+    // Gemini, OpenAI, or associated Custom Endpoints -> Prompt-driven target resolution upscale
+    const resTiers =
+      modelCap.resolutions && modelCap.resolutions.length > 0
+        ? modelCap.resolutions.filter((r) => r.id !== "512px" && r.id !== "low")
+        : [{ id: "2K", label: "2K" }, { id: "4K", label: "4K" }];
+    const options = resTiers.length > 0 ? resTiers : [{ id: "4K", label: "4K" }];
+    sel.innerHTML = options
+      .map(
+        (r) =>
+          `<option value="${escapeHtml(r.id)}">Prompt Upscale → ${escapeHtml(
+            r.label || r.id
+          )}</option>`
+      )
+      .join("");
+    if (options.some((o) => o.id === prevVal)) {
+      sel.value = prevVal;
+    } else if (options.some((o) => o.id === "4K")) {
+      sel.value = "4K";
+    } else {
+      sel.value = options[options.length - 1].id;
+    }
+    if (lbl) lbl.textContent = "Upscale";
+    const canPromptUpscale = hasImage && (Number(modelCap.maxReferenceImages) || 0) > 0;
+    sel.disabled = !canPromptUpscale;
+    btn.disabled = !canPromptUpscale;
+    btn.title = !hasImage
+      ? "Generate or select an image first."
+      : (Number(modelCap.maxReferenceImages) || 0) === 0
+      ? `${modelCap.name} does not accept reference images for upscaling; select GPT-Image 2.6/2.5 or Gemini Nano Banana.`
+      : `Send prompt asking ${modelCap.name} to upscale the current preview image to ${sel.value}.`;
+  }
+}
+
+function renderHeaderQuotaAndAnlas() {
+  const modelCap = getModelCapabilities(state.model);
+  const isNai = modelCap.provider === "novelai";
+
+  if (isNai) {
+    const { dims, acct, estimate, capacity } = computeCurrentNovelAiEstimate(modelCap);
+    const hovered = state.naiOptions.hoveredTool;
+    let displayAnlas = estimate.totalAnlas;
+    let hoveredLabel = "";
+
+    if (hovered === "upscale") {
+      const activeItem = getActiveHistoryItem();
+      let uw = dims.width;
+      let uh = dims.height;
+      if (activeItem?.dimensions && /^\d+x\d+$/i.test(activeItem.dimensions)) {
+        const [aw, ah] = activeItem.dimensions.split(/x/i).map(Number);
+        if (aw > 0 && ah > 0) { uw = aw; uh = ah; }
+      }
+      displayAnlas = estimateUpscaleAnlas(uw, uh);
+      hoveredLabel = "4× Upscale";
+    } else if (hovered && hovered.startsWith("director:")) {
+      const toolId = hovered.slice("director:".length);
+      displayAnlas = estimateDirectorToolAnlas({
+        width: dims.width,
+        height: dims.height,
+        tool: toolId,
+        tier: acct.tier,
+        subscriptionActive: acct.active,
+      });
+      hoveredLabel = `Director (${toolId})`;
+    }
+
+    if (dom.headerQuotaLabel) {
+      dom.headerQuotaLabel.textContent = `${capacity.tierName} · ${capacity.quotaPercentLeft}%`;
+    }
+    if (dom.headerQuotaFill) {
+      dom.headerQuotaFill.style.width = `${Math.max(2, Math.min(100, capacity.quotaPercentLeft))}%`;
+    }
+    if (dom.headerAnlasCostBadge) {
+      setVisible(dom.headerAnlasCostBadge, true);
+      dom.headerAnlasCostBadge.textContent =
+        displayAnlas === 0 ? "0 A · Free" : `-${displayAnlas} A`;
+      dom.headerAnlasCostBadge.classList.toggle("is-paid", displayAnlas > 0);
+    }
+    if (dom.generateAnlasBadge) {
+      setVisible(dom.generateAnlasBadge, true);
+      dom.generateAnlasBadge.textContent =
+        estimate.totalAnlas === 0 ? "0 Anlas · Free" : `${estimate.totalAnlas} Anlas`;
+    }
+
+    if (dom.headerQuotaPopoverBody) {
+      const v5Bat = capacity.v5BatterySummary;
+      dom.headerQuotaPopoverBody.innerHTML = `
+        <div class="qpop-head">
+          <strong style="font-size:0.78rem">NovelAI Anlas &amp; Tier Quota</strong>
+          <span class="qpop-tier-pill">${escapeHtml(capacity.tierName.toUpperCase())} · TIER ${
+        capacity.tier
+      }${acct.isLiveVerified ? " · LIVE" : " · EST"}</span>
+        </div>
+        <div class="qpop-meter-box">
+          <div class="qpop-row">
+            <span>Anlas Remaining</span>
+            <strong>${capacity.totalAnlas.toLocaleString()} (${capacity.quotaPercentLeft}%)</strong>
+          </div>
+          <div class="quota-progress-track"><div class="quota-progress-fill" style="width:${Math.min(
+            100,
+            capacity.quotaPercentLeft
+          )}%"></div></div>
+          <div class="qpop-row quota-metric-muted">
+            <span>Sub: ${capacity.fixedAnlas.toLocaleString()} / ${capacity.tierBaselineAnlas.toLocaleString()}</span>
+            <span>Purchased: +${capacity.purchasedAnlas.toLocaleString()}</span>
+          </div>
+        </div>
+        ${
+          v5Bat && estimate.isV5
+            ? `<div class="qpop-meter-box">
+                <div class="qpop-row">
+                  <span>V5 Weekly Free Battery</span>
+                  <strong style="color:var(--status-success)">${v5Bat.percent}%</strong>
+                </div>
+                <div class="quota-progress-track"><div class="quota-progress-fill" style="width:${Math.min(
+                  100,
+                  v5Bat.percent
+                )}%;background:var(--status-success)"></div></div>
+                <div class="qpop-row quota-metric-muted">
+                  <span>Est. ~${v5Bat.estimatedFreeGensRange} free gens*</span>
+                  <span>${escapeHtml(v5Bat.rechargeRateLabel)}</span>
+                </div>
+              </div>`
+            : ""
+        }
+        <div class="qpop-est-grid">
+          <div class="qpop-est-tile">
+            <span class="qpop-est-val">${escapeHtml(capacity.estimatedGenerationsAtCurrent)}</span>
+            <span class="qpop-est-lbl">Est. images at current options</span>
+          </div>
+          <div class="qpop-est-tile">
+            <span class="qpop-est-val">${capacity.estimatedV5Large45Anlas.toLocaleString()} imgs</span>
+            <span class="qpop-est-lbl">Est. at V5 Large (45 Anlas)</span>
+          </div>
+        </div>
+        <div class="qpop-breakdown">
+          <div class="qpop-row"><span>Base (${estimate.isV5 ? "V5 1.5×" : "V4.5 1.0×"} · ${
+        dims.width
+      }×${dims.height} · ${estimate.effectiveSteps}st):</span><span>${
+        estimate.perImageAnlas
+      } A/img</span></div>
+          <div class="qpop-row"><span>Opus Free 1st Sample:</span><span>${
+            estimate.opusFreeFirstSample ? `-${estimate.opusDiscountAnlas} A` : "No"
+          }</span></div>
+          <div class="qpop-row"><span>Precise Ref / Vibe Surcharge:</span><span>+${
+            estimate.preciseRefAnlas + estimate.vibeOverageAnlas
+          } A</span></div>
+          <div class="qpop-row" style="color:var(--accent-hover);font-weight:700">
+            <span>${hoveredLabel ? escapeHtml(hoveredLabel) + " Cost:" : "Next Generation Cost:"}</span>
+            <span>${displayAnlas} Anlas</span>
+          </div>
+        </div>
+        <p class="quota-note" style="margin-top:6px">${escapeHtml(acct.note)}${
+        capacity.isEstimatedMetric
+          ? " *V5 battery image count is empirically estimated (~8.5–17 gens/1%)."
+          : ""
+      }</p>
+      `;
+    }
+    return;
+  }
+
+  // Non-NovelAI (Gemini / OpenAI) compact header quota summary
+  setVisible(dom.headerAnlasCostBadge, false);
+  setVisible(dom.generateAnlasBadge, false);
+  const prov = state.provider;
+  const usedMonth = state.quota.usageSummary?.currentMonth?.[prov]?.images ?? 0;
+  const cap =
+    prov === "gemini"
+      ? Number(state.subscription.geminiMonthlyImageCap) || 0
+      : Number(state.subscription.openaiMonthlyImageCap) || 0;
+  const upstream = state.quota.upstream?.[prov];
+
+  let pctLeft = 100;
+  let pillText = `${prov === "gemini" ? "Gemini" : "OpenAI"} · ${usedMonth} mo`;
+  if (!isNai && prov === "openai" && upstream?.orgUsageVerified && upstream?.monthSpendUsd !== null) {
+    const usdCap = Number(state.subscription.openaiMonthlyUsdCap) || 0;
+    if (usdCap > 0) {
+      pctLeft = Math.max(0, Math.min(100, Math.round(((usdCap - upstream.monthSpendUsd) / usdCap) * 100)));
+      pillText = `OpenAI · ${pctLeft}%`;
+    }
+  } else if (cap > 0) {
+    pctLeft = Math.max(0, Math.min(100, Math.round(((cap - usedMonth) / cap) * 100)));
+    pillText = `${prov === "gemini" ? "Gemini" : "OpenAI"} · ${pctLeft}%`;
+  }
+
+  if (dom.headerQuotaLabel) dom.headerQuotaLabel.textContent = pillText;
+  if (dom.headerQuotaFill) dom.headerQuotaFill.style.width = `${Math.max(4, pctLeft)}%`;
+  if (dom.headerQuotaPopoverBody) {
+    const estLeft = cap > 0 ? `${Math.max(0, cap - usedMonth)} images remaining` : "Uncapped (set target in Settings)";
+    dom.headerQuotaPopoverBody.innerHTML = `
+      <div class="qpop-head">
+        <strong style="font-size:0.78rem">${prov === "gemini" ? "Google Gemini" : "OpenAI"} Quota</strong>
+        <span class="qpop-tier-pill">${pctLeft}% LEFT</span>
+      </div>
+      <div class="qpop-meter-box">
+        <div class="qpop-row"><span>Generated This Month:</span><strong>${usedMonth} images</strong></div>
+        <div class="qpop-row"><span>Estimated Remaining:</span><strong>${escapeHtml(estLeft)}</strong></div>
+      </div>
+      <p class="quota-note">Open Settings → Subscriptions &amp; Quota Usage to sync live API telemetry or adjust monthly targets.</p>
+    `;
+  }
+}
+
+function renderSavedEndpointsUI() {
+  const list = state.savedEndpoints || [];
+  const activeId = state.routing.savedEndpointId || "";
+
+  if (dom.savedEndpointSwitcher) {
+    const opts = [
+      `<option value=""${!activeId ? " selected" : ""}>Routing: Direct / Default</option>`,
+      ...list.map((ep) => {
+        const sel = ep.id === activeId;
+        return `<option value="${escapeHtml(ep.id)}"${
+          sel ? " selected" : ""
+        }>Vault · ${escapeHtml(ep.name)} (${escapeHtml(
+          ep.protocolFamily.toUpperCase()
+        )})</option>`;
+      }),
+    ];
+    dom.savedEndpointSwitcher.innerHTML = opts.join("");
+  }
+
+  if (dom.vaultEndpointsList) {
+    if (list.length === 0) {
+      dom.vaultEndpointsList.innerHTML = `<span class="micro-field-label">No saved custom endpoints yet. Add one below to seal its API key in the server AES-256-GCM vault.</span>`;
+    } else {
+      dom.vaultEndpointsList.innerHTML = list
+        .map((ep) => {
+          const isAct = ep.id === activeId;
+          return `<div class="vault-ep-item${isAct ? " is-active" : ""}">
+            <div>
+              <strong>${escapeHtml(ep.name)}</strong>
+              <span class="quota-source-pill is-verified">${escapeHtml(
+                ep.protocolFamily.toUpperCase()
+              )}</span>
+              <div class="vault-ep-meta">${escapeHtml(ep.baseUrl)} · Key: ${escapeHtml(
+            ep.hasKey ? ep.maskedKey : "None (uses fallback)"
+          )}</div>
+            </div>
+            <div style="display:flex;gap:5px">
+              <button type="button" class="mini-btn${
+                isAct ? " is-accent-btn" : ""
+              }" data-vault-use="${escapeHtml(ep.id)}">${
+            isAct ? "Active" : "Use"
+          }</button>
+              <button type="button" class="mini-btn mini-btn--danger" data-vault-delete="${escapeHtml(
+                ep.id
+              )}">Delete</button>
+            </div>
+          </div>`;
+        })
+        .join("");
+    }
+  }
+}
+
+async function handleSaveVaultEndpointClick() {
+  const name = dom.vaultEpName?.value.trim() || "";
+  const protocolFamily = dom.vaultEpFamily?.value || "novelai";
+  const baseUrl = dom.vaultEpUrl?.value.trim() || "";
+  const authScheme = dom.vaultEpScheme?.value || "auto";
+  const apiKey = dom.vaultEpKey?.value.trim() || "";
+
+  if (!name || !baseUrl) {
+    showToast("Enter both a Profile Name and Endpoint Base URL.", { tone: "warning" });
+    (name ? dom.vaultEpUrl : dom.vaultEpName)?.focus();
+    return;
+  }
+
+  if (dom.vaultSaveEpBtn) dom.vaultSaveEpBtn.disabled = true;
+  try {
+    const res = await saveVaultEndpoint({
+      name,
+      protocolFamily,
+      baseUrl,
+      authScheme,
+      apiKey,
+    });
+    if (Array.isArray(res?.endpoints)) {
+      state.savedEndpoints = res.endpoints;
+    }
+    if (dom.vaultEpName) dom.vaultEpName.value = "";
+    if (dom.vaultEpUrl) dom.vaultEpUrl.value = "";
+    if (dom.vaultEpKey) dom.vaultEpKey.value = "";
+
+    if (res?.endpoint?.id) {
+      updateRoutingAndTokens({
+        routingPatch: { savedEndpointId: res.endpoint.id },
+      });
+      selectProvider(res.endpoint.protocolFamily);
+      renderAllCapabilityControls();
+    }
+    renderSavedEndpointsUI();
+    renderRouteStatusPill();
+    showToast(
+      `Sealed "${name}" in Server AES-256-GCM Vault (${protocolFamily.toUpperCase()} layout active).`,
+      { tone: "info" }
+    );
+  } catch (err) {
+    showToast(err.message || "Failed to save custom endpoint.", { tone: "error" });
+  } finally {
+    if (dom.vaultSaveEpBtn) dom.vaultSaveEpBtn.disabled = false;
+  }
+}
+
+async function loadActiveItemAsReferenceObject(activeItem) {
+  const res = await fetch(activeItem.imageUrl);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const rawMime = (blob.type || activeItem.mimeType || "image/png").toLowerCase();
+
+  if (rawMime === "image/svg+xml" || !ALLOWED_REF_MIMES.has(rawMime)) {
+    const rasterized = await rasterizeSvgBlobToPngDataUrl(blob);
+    return {
+      name: (activeItem.filename || `${activeItem.id}.png`).replace(/\.svg$/i, ".png"),
+      mimeType: "image/png",
+      dataUrl: rasterized.dataUrl,
+    };
+  }
+  return {
+    name: activeItem.filename || `${activeItem.id}.png`,
+    mimeType: rawMime,
+    dataUrl: await blobToDataUrl(blob),
+  };
+}
+
+async function handleStageUpscaleClick() {
+  if (state.isGenerating) return;
+  const activeItem = getActiveHistoryItem();
+  if (!activeItem) {
+    showToast("Generate or select an image on the stage first.", { tone: "warning" });
+    return;
+  }
+
+  const modelCap = getModelCapabilities(state.model);
+  const routingInfo = resolveEffectiveRouting(state.provider);
+  const optionVal = dom.upscaleOptionSelect?.value || "4K";
+
+  hidePreviewError();
+  setGeneratingUiState(true);
+
+  try {
+    let response;
+    if (modelCap.provider === "novelai" && optionVal === "nai-4x") {
+      response = await runNovelAiUpscale({
+        sessionId: state.sessionId,
+        sourceItemId: activeItem.id,
+        model: modelCap.id,
+        category: activeItem.category || null,
+        routing: routingInfo.payload,
+      });
+    } else if (modelCap.provider === "novelai" && optionVal === "nai-enhance") {
+      const refObj = await loadActiveItemAsReferenceObject(activeItem);
+      let w = 832;
+      let h = 1216;
+      if (activeItem.dimensions && /^\d+x\d+$/i.test(activeItem.dimensions)) {
+        const [aw, ah] = activeItem.dimensions.split(/x/i).map(Number);
+        if (aw > 0 && ah > 0) { w = aw; h = ah; }
+      }
+      const targetW = Math.min(1920, Math.round((w * 1.5) / 64) * 64);
+      const targetH = Math.min(1920, Math.round((h * 1.5) / 64) * 64);
+      response = await generateImages({
+        sessionId: state.sessionId,
+        provider: "novelai",
+        model: modelCap.id,
+        prompt: activeItem.prompt || state.prompt || "masterpiece, best quality, ultra detailed",
+        category: activeItem.category || null,
+        settings: {
+          aspectRatioEnabled: true,
+          aspectRatio: state.aspectRatio,
+          resolutionEnabled: true,
+          resolution: "Large",
+          tools: [...state.selectedTools],
+          count: 1,
+        },
+        naiOptions: {
+          ...state.naiOptions,
+          width: targetW,
+          height: targetH,
+          referenceMode: "img2img",
+          img2imgStrength: 0.35,
+          img2imgNoise: 0.05,
+        },
+        referenceImages: [refObj],
+        routing: routingInfo.payload,
+      });
+    } else {
+      // Google Gemini, OpenAI, or associated Custom Endpoint: Prompt-driven Reference Upscale
+      const refObj = await loadActiveItemAsReferenceObject(activeItem);
+      const targetRatio =
+        activeItem.aspectRatio && modelCap.aspectRatios.includes(activeItem.aspectRatio)
+          ? activeItem.aspectRatio
+          : state.aspectRatio;
+      const upscalePrompt = `Upscale and reconstruct the attached reference image to crisp ${optionVal} high-definition resolution. Faithfully preserve the exact original composition, subject identity, colors, lighting, proportions, and any typography while refining optical micro-details, clean edges, and natural surface textures without adding or removing scene elements.`;
+
+      response = await generateImages({
+        sessionId: state.sessionId,
+        provider: state.provider,
+        model: modelCap.id,
+        prompt: upscalePrompt,
+        category: activeItem.category || null,
+        settings: {
+          aspectRatioEnabled: Boolean(targetRatio),
+          aspectRatio: targetRatio,
+          resolutionEnabled: true,
+          resolution: optionVal,
+          thinkingEnabled: Boolean(modelCap.thinking?.supported && state.thinkingEnabled),
+          thinkingLevel: modelCap.thinking?.supported ? state.thinkingLevel : null,
+          tools: state.selectedTools.filter((t) => t !== "svg_vector"),
+          count: 1,
+        },
+        referenceImages: [refObj],
+        routing: routingInfo.payload,
+      });
+    }
+
+    const newItems = Array.isArray(response?.items) ? response.items : [];
+    lastRouteMetaElapsedMs = response?.routeMeta?.elapsedMs || null;
+    if (response?.serverStats) state.serverStats = { ...state.serverStats, ...response.serverStats };
+    if (response?.usageSummary) state.quota.usageSummary = response.usageSummary;
+
+    if (newItems.length > 0) {
+      const newIds = new Set(newItems.map((it) => it.id));
+      state.history = [...newItems, ...state.history.filter((it) => it && !newIds.has(it.id))];
+      state.activeItemId = newItems[0].id;
+      state.activeBatchId = response.batchId || newItems[0].batchId || null;
+      state.zoom = "fit";
+    }
+
+    renderSessionDownloadControls();
+    renderHistorySection();
+    renderPreviewStage();
+    renderServerStatsSection();
+    renderQuotaCards();
+    renderHeaderQuotaAndAnlas();
+    showToast(
+      modelCap.provider === "novelai"
+        ? `Completed NovelAI ${optionVal === "nai-4x" ? "4× Neural Upscale" : "1.5× Enhance"}.`
+        : `Upscaled frame to ${optionVal} via ${modelCap.name}.`,
+      { tone: "info" }
+    );
+  } catch (err) {
+    showPreviewError(err);
+  } finally {
+    setGeneratingUiState(false);
+  }
+}
+
+async function executeNovelAiDirectorTool(toolId) {
+  if (state.isGenerating) return;
+  const activeItem = getActiveHistoryItem();
+  if (!activeItem) {
+    showToast("Generate or select a frame on the stage before running Director Tools.", {
+      tone: "warning",
+    });
+    return;
+  }
+
+  const routingInfo = resolveEffectiveRouting("novelai");
+  hidePreviewError();
+  setVisible(dom.naiDirectorOptionsBar, false);
+  setGeneratingUiState(true);
+
+  try {
+    const res = await runNovelAiDirectorTool({
+      sessionId: state.sessionId,
+      sourceItemId: activeItem.id,
+      model: state.model,
+      tool: toolId,
+      emotion: dom.naiDirectorEmotionSelect?.value || "happy",
+      defry: Number(dom.naiDirectorDefrySelect?.value) || 0,
+      toolPrompt: dom.naiDirectorPromptInput?.value.trim() || "",
+      category: activeItem.category || null,
+      routing: routingInfo.payload,
+    });
+
+    const newItems = Array.isArray(res?.items) ? res.items : [];
+    lastRouteMetaElapsedMs = res?.routeMeta?.elapsedMs || null;
+    if (res?.serverStats) state.serverStats = { ...state.serverStats, ...res.serverStats };
+    if (res?.usageSummary) state.quota.usageSummary = res.usageSummary;
+
+    if (newItems.length > 0) {
+      const newIds = new Set(newItems.map((it) => it.id));
+      state.history = [...newItems, ...state.history.filter((it) => it && !newIds.has(it.id))];
+      state.activeItemId = newItems[0].id;
+      state.activeBatchId = res.batchId || newItems[0].batchId || null;
+      state.zoom = "fit";
+      if (toolId === "bg-removal") state.checkerboard = true;
+    }
+
+    renderSessionDownloadControls();
+    renderHistorySection();
+    renderPreviewStage();
+    renderServerStatsSection();
+    renderQuotaCards();
+    renderHeaderQuotaAndAnlas();
+    showToast(`Applied NovelAI Director Tool (${toolId}).`, { tone: "info" });
+  } catch (err) {
+    showPreviewError(err);
+  } finally {
+    setGeneratingUiState(false);
+  }
 }
 
 // ─── Reference Image Ingestion (Browse, Drag & Drop, Paste, Use-as-Ref) ────
@@ -1245,6 +2212,8 @@ function updatePreviewActionButtons() {
         "Add current preview image to Reference Images for editing.";
     }
   }
+
+  renderUpscaleControls(modelCap);
 }
 
 function renderPreviewBatchStrip(activeItem) {
@@ -1559,9 +2528,23 @@ function downloadCurrentPreviewImage() {
   const activeItem = getActiveHistoryItem();
   if (!activeItem) return;
 
+  const batchItems = activeItem.batchId
+    ? getBatchHistoryItems(activeItem.batchId)
+    : [activeItem];
+  const idxInBatch = Math.max(
+    1,
+    batchItems.findIndex((it) => it.id === activeItem.id) + 1
+  );
+
+  const downloadName = formatDownloadFilename(activeItem, {
+    enabled: Boolean(state.organization.namingEnabled),
+    template: state.organization.namingTemplate || DEFAULT_NAMING_TEMPLATE,
+    index: idxInBatch,
+  });
+
   const anchor = document.createElement("a");
   anchor.href = activeItem.imageUrl;
-  anchor.download = activeItem.filename || `${activeItem.id}.png`;
+  anchor.download = downloadName;
   anchor.rel = "noopener";
   anchor.style.display = "none";
   document.body.appendChild(anchor);
@@ -1744,11 +2727,17 @@ async function handleGenerateSubmit(event) {
         }))
       : [];
 
+  const activeCat =
+    state.organization.dateMarkingEnabled && state.organization.activeCategory
+      ? state.organization.activeCategory
+      : null;
+
   const payload = {
     sessionId: state.sessionId,
     provider: state.provider,
     model: modelCap.id,
     prompt,
+    category: activeCat,
     settings: {
       aspectRatioEnabled: Boolean(state.aspectRatioEnabled),
       aspectRatio: state.aspectRatio,
@@ -1763,14 +2752,48 @@ async function handleGenerateSubmit(event) {
       tools: [...state.selectedTools],
       count: state.count,
     },
+    naiOptions:
+      state.provider === "novelai"
+        ? {
+            negativePrompt: state.naiOptions.negativePrompt,
+            ucPreset: state.naiOptions.ucPreset,
+            steps: state.naiOptions.steps,
+            scale: state.naiOptions.scale,
+            sampler: state.naiOptions.sampler,
+            noiseSchedule: state.naiOptions.noiseSchedule,
+            referenceMode: state.naiOptions.referenceMode,
+            preciseRefType: state.naiOptions.preciseRefType,
+            preciseStrength: state.naiOptions.preciseStrength,
+            preciseFidelity: state.naiOptions.preciseFidelity,
+            preferSameOutfit: state.naiOptions.preferSameOutfit,
+            vibeStrength: state.naiOptions.vibeStrength,
+            vibeInfoExtracted: state.naiOptions.vibeInfoExtracted,
+            img2imgStrength: state.naiOptions.img2imgStrength,
+            img2imgNoise: state.naiOptions.img2imgNoise,
+            useCoords: state.naiOptions.useCoords,
+            characters: state.naiOptions.characters,
+          }
+        : undefined,
     referenceImages,
     routing: routingInfo.payload,
   };
-
   try {
     const response = await generateImages(payload);
     const newItems = Array.isArray(response?.items) ? response.items : [];
     lastRouteMetaElapsedMs = response?.routeMeta?.elapsedMs || null;
+
+    if (response?.serverStats) {
+      state.serverStats = {
+        ...state.serverStats,
+        ...response.serverStats,
+      };
+    }
+    if (response?.usageSummary) {
+      state.quota.usageSummary = response.usageSummary;
+    }
+    if (response?.telemetry) {
+      state.quota.latestTelemetry[state.provider] = response.telemetry;
+    }
 
     if (newItems.length > 0) {
       const newIds = new Set(newItems.map((it) => it.id));
@@ -1795,7 +2818,9 @@ async function handleGenerateSubmit(event) {
     renderSessionDownloadControls();
     renderHistorySection();
     renderPreviewStage();
-
+    renderServerStatsSection();
+    renderQuotaCards();
+    renderHeaderQuotaAndAnlas();
     if (Array.isArray(response?.warnings)) {
       for (const warn of response.warnings) {
         if (warn) showToast(String(warn), { tone: "warning" });
@@ -1895,9 +2920,144 @@ function renderHistoryActiveHighlight() {
   }
 }
 
+function populateCategorySelectOptions(selectEl, selectedValue = "") {
+  if (!selectEl) return;
+  const categories = getAllAvailableCategories();
+  const optionsHtml = [
+    `<option value="">Date only (No category)</option>`,
+    ...categories.map((cat) => {
+      const isSel = cat.toLowerCase() === String(selectedValue || "").toLowerCase();
+      return `<option value="${escapeHtml(cat)}"${isSel ? " selected" : ""}>${escapeHtml(
+        cat
+      )}</option>`;
+    }),
+  ].join("");
+  selectEl.innerHTML = optionsHtml;
+}
+
+function renderArchiveOrganizationControls() {
+  const { dateMarkingEnabled, groupingMode, activeCategory } = state.organization;
+
+  if (dom.archiveToggleMarking) {
+    dom.archiveToggleMarking.checked = Boolean(dateMarkingEnabled);
+  }
+  setVisible(dom.archiveGroupingSwitch, Boolean(dateMarkingEnabled));
+  setVisible(dom.archiveCategoryToolbar, Boolean(dateMarkingEnabled));
+
+  for (const [btn, mode] of [
+    [dom.groupByDateBtn, "date"],
+    [dom.groupByCategoryBtn, "category"],
+  ]) {
+    if (!btn) continue;
+    const active = groupingMode === mode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  }
+
+  populateCategorySelectOptions(dom.activeCategorySelect, activeCategory);
+  populateCategorySelectOptions(dom.settingsActiveCategorySelect, activeCategory);
+}
+
+function buildHistoryCardHtml(item, availableCategories) {
+  const modelCap = getModelCapabilities(item.model);
+  const modelLabel = modelCap?.name || item.model;
+  const isCurrent = item.id === state.activeItemId;
+  const isSession = item.sessionId === state.sessionId;
+  const metaParts = [
+    item.aspectRatio,
+    item.resolution || formatDimensionsLabel(item.dimensions),
+  ].filter(Boolean);
+  const metaPill = metaParts.join(" · ");
+  const timeText = formatTimestamp(item.createdAt);
+  const dateKey = item.createdAt ? formatDateKey(item.createdAt) : "";
+  const showMarkingControls =
+    Boolean(state.organization.dateMarkingEnabled) || Boolean(item.category);
+
+  let categorySelectHtml = "";
+  if (showMarkingControls) {
+    const catSet = [...availableCategories];
+    if (
+      item.category &&
+      !catSet.some((c) => c.toLowerCase() === item.category.toLowerCase())
+    ) {
+      catSet.push(item.category);
+    }
+    const opts = [
+      `<option value=""${!item.category ? " selected" : ""}>+ Category</option>`,
+      ...catSet.map((c) => {
+        const sel =
+          item.category && c.toLowerCase() === item.category.toLowerCase();
+        return `<option value="${escapeHtml(c)}"${sel ? " selected" : ""}>${escapeHtml(
+          c
+        )}</option>`;
+      }),
+    ].join("");
+    categorySelectHtml = `<select class="history-category-select" data-action="set-category" data-history-id="${escapeHtml(
+      item.id
+    )}" aria-label="Assign category for image">${opts}</select>`;
+  }
+
+  const showDateBadge =
+    Boolean(state.organization.dateMarkingEnabled) &&
+    state.organization.groupingMode === "category" &&
+    Boolean(dateKey);
+
+  return `<article class="history-card history-item${
+    isCurrent ? " is-active" : ""
+  }" tabindex="0" data-history-id="${escapeHtml(
+    item.id
+  )}" data-active="${isCurrent}" data-provider="${escapeHtml(
+    item.provider
+  )}" aria-label="Preview image: ${escapeHtml(item.prompt.slice(0, 90))}">
+    <img class="history-card-thumb history-thumb" src="${escapeHtml(
+      item.imageUrl
+    )}" alt="${escapeHtml(
+    item.prompt.slice(0, 80)
+  )}" width="72" height="72" loading="lazy">
+    <div class="history-card-body">
+      <p class="history-card-prompt history-prompt">${escapeHtml(item.prompt)}</p>
+      <div class="history-card-meta">
+        <span class="badge provider-badge is-${escapeHtml(
+          item.provider
+        )}" data-provider="${escapeHtml(item.provider)}">${escapeHtml(
+    modelLabel
+  )}</span>
+        ${metaPill ? `<span class="meta-badge">${escapeHtml(metaPill)}</span>` : ""}
+        ${isSession ? `<span class="session-badge">This Session</span>` : ""}
+        ${
+          showDateBadge
+            ? `<span class="history-date-badge">${escapeHtml(dateKey)}</span>`
+            : ""
+        }
+        ${categorySelectHtml}
+        ${
+          timeText
+            ? `<time class="history-time" datetime="${escapeHtml(
+                item.createdAt || ""
+              )}">${escapeHtml(timeText)}</time>`
+            : ""
+        }
+      </div>
+    </div>
+    <div class="history-card-actions">
+      <button type="button" class="history-action-btn" data-action="load-settings" data-history-id="${escapeHtml(
+        item.id
+      )}" title="Load prompt and model settings into composer">Load</button>
+      <button type="button" class="history-delete-btn history-action-btn" data-action="delete-item" data-history-id="${escapeHtml(
+        item.id
+      )}" aria-label="Delete image from history" title="Delete image">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4.5h10M6.2 4.5V3.2c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.4 4.5l.6 8.3c0 .6.5 1 1.1 1h3.8c.6 0 1.1-.4 1.1-1l.6-8.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </article>`;
+}
+
 function renderHistorySection() {
   const totalCount = state.history.length;
   const filtered = getFilteredHistoryItems();
+  const availableCategories = getAllAvailableCategories();
+
+  renderArchiveOrganizationControls();
 
   // Filter buttons active state
   for (const [btn, mode] of [
@@ -1954,75 +3114,76 @@ function renderHistorySection() {
   if (listEl) {
     if (filtered.length === 0) {
       listEl.innerHTML = "";
-    } else {
+    } else if (!state.organization.dateMarkingEnabled) {
       listEl.innerHTML = filtered
-        .map((item) => {
-          const modelCap = getModelCapabilities(item.model);
-          const modelLabel = modelCap?.name || item.model;
-          const isCurrent = item.id === state.activeItemId;
-          const isSession = item.sessionId === state.sessionId;
-          const metaParts = [
-            item.aspectRatio,
-            item.resolution || formatDimensionsLabel(item.dimensions),
-          ].filter(Boolean);
-          const metaPill = metaParts.join(" · ");
-          const timeText = formatTimestamp(item.createdAt);
+        .map((item) => buildHistoryCardHtml(item, availableCategories))
+        .join("");
+    } else {
+      const mode = state.organization.groupingMode || "date";
+      const groupsMap = new Map();
 
-          return `<article class="history-card history-item${
-            isCurrent ? " is-active" : ""
-          }" tabindex="0" data-history-id="${escapeHtml(
-            item.id
-          )}" data-active="${isCurrent}" data-provider="${escapeHtml(
-            item.provider
-          )}" aria-label="Preview image: ${escapeHtml(
-            item.prompt.slice(0, 90)
+      if (mode === "category") {
+        // Seed user's custom categories in order so sections stay predictable
+        for (const cat of availableCategories) {
+          groupsMap.set(cat.toLowerCase(), {
+            key: cat,
+            title: cat,
+            items: [],
+          });
+        }
+        for (const item of filtered) {
+          const cat = item.category ? item.category.trim() : "";
+          if (cat) {
+            const mapKey = cat.toLowerCase();
+            if (!groupsMap.has(mapKey)) {
+              groupsMap.set(mapKey, { key: cat, title: cat, items: [] });
+            }
+            groupsMap.get(mapKey).items.push(item);
+          } else {
+            if (!groupsMap.has("__uncategorized__")) {
+              groupsMap.set("__uncategorized__", {
+                key: "uncategorized",
+                title: "Uncategorized (Date Only)",
+                items: [],
+              });
+            }
+            groupsMap.get("__uncategorized__").items.push(item);
+          }
+        }
+      } else {
+        // Default: Group by local calendar Date (YYYY-MM-DD)
+        for (const item of filtered) {
+          const dateKey = item.createdAt ? formatDateKey(item.createdAt) : "unknown";
+          if (!groupsMap.has(dateKey)) {
+            groupsMap.set(dateKey, {
+              key: dateKey,
+              title: formatDateSectionHeading(dateKey),
+              items: [],
+            });
+          }
+          groupsMap.get(dateKey).items.push(item);
+        }
+      }
+
+      const nonEmptyGroups = Array.from(groupsMap.values()).filter(
+        (g) => g.items.length > 0
+      );
+      listEl.innerHTML = nonEmptyGroups
+        .map(
+          (group) => `<section class="history-group" data-group-key="${escapeHtml(
+            group.key
           )}">
-            <img class="history-card-thumb history-thumb" src="${escapeHtml(
-              item.imageUrl
-            )}" alt="${escapeHtml(
-            item.prompt.slice(0, 80)
-          )}" width="72" height="72" loading="lazy">
-            <div class="history-card-body">
-              <p class="history-card-prompt history-prompt">${escapeHtml(
-                item.prompt
-              )}</p>
-              <div class="history-card-meta">
-                <span class="badge provider-badge is-${escapeHtml(
-                  item.provider
-                )}" data-provider="${escapeHtml(item.provider)}">${escapeHtml(
-            modelLabel
-          )}</span>
-                ${
-                  metaPill
-                    ? `<span class="meta-badge">${escapeHtml(metaPill)}</span>`
-                    : ""
-                }
-                ${
-                  isSession
-                    ? `<span class="session-badge">This Session</span>`
-                    : ""
-                }
-                ${
-                  timeText
-                    ? `<time class="history-time" datetime="${escapeHtml(
-                        item.createdAt || ""
-                      )}">${escapeHtml(timeText)}</time>`
-                    : ""
-                }
-              </div>
+            <header class="history-group-header">
+              <span class="history-group-title">${escapeHtml(group.title)}</span>
+              <span class="history-group-count">${group.items.length}</span>
+            </header>
+            <div class="history-group-items">
+              ${group.items
+                .map((it) => buildHistoryCardHtml(it, availableCategories))
+                .join("")}
             </div>
-            <div class="history-card-actions">
-              <button type="button" class="history-action-btn" data-action="load-settings" data-history-id="${escapeHtml(
-                item.id
-              )}" title="Load prompt and model settings into composer">Load</button>
-              <button type="button" class="history-delete-btn history-action-btn" data-action="delete-item" data-history-id="${escapeHtml(
-                item.id
-              )}" aria-label="Delete image from history" title="Delete image">
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4.5h10M6.2 4.5V3.2c0-.4.3-.7.7-.7h2.2c.4 0 .7.3.7.7v1.3M4.4 4.5l.6 8.3c0 .6.5 1 1.1 1h3.8c.6 0 1.1-.4 1.1-1l.6-8.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </button>
-            </div>
-          </article>`;
-        })
+          </section>`
+        )
         .join("");
     }
 
@@ -2032,6 +3193,55 @@ function renderHistorySection() {
   }
 
   updateHistoryEmptyMessage(filtered.length);
+}
+
+async function handleAssignHistoryCategory(itemId, newCategory) {
+  if (!itemId) return;
+  try {
+    const res = await updateHistoryItemCategory(itemId, newCategory);
+    const idx = state.history.findIndex((it) => it.id === itemId);
+    if (idx >= 0) {
+      state.history[idx] = res?.item || {
+        ...state.history[idx],
+        category: newCategory || null,
+      };
+    }
+    renderHistorySection();
+    updateNamingLivePreview();
+    showToast(
+      newCategory
+        ? `Assigned image to "${newCategory}".`
+        : "Cleared category from image.",
+      { tone: "info" }
+    );
+  } catch (err) {
+    showToast(err.message || "Unable to update image category.", {
+      tone: "error",
+    });
+    renderHistorySection();
+  }
+}
+
+function handleAddCategoryFromInput(inputEl, { selectAsActive = false } = {}) {
+  if (!inputEl) return;
+  const raw = inputEl.value.trim();
+  if (!raw) {
+    inputEl.focus();
+    return;
+  }
+  const { added, category } = addCustomCategory(raw);
+  inputEl.value = "";
+  if (selectAsActive && category) {
+    updateOrganizationPrefs({ activeCategory: category });
+  }
+  renderHistorySection();
+  renderSettingsCategoryTags();
+  showToast(
+    added
+      ? `Added custom category "${category}".`
+      : `Category "${category}" already exists.`,
+    { tone: added ? "info" : "warning" }
+  );
 }
 
 function loadHistoryItemSettingsIntoComposer(itemId) {
@@ -2208,7 +3418,10 @@ async function handleDownloadSessionZip() {
   renderSessionDownloadControls();
 
   try {
-    const { filename } = await triggerSessionZipDownload(state.sessionId);
+    const { filename } = await triggerSessionZipDownload(state.sessionId, {
+      namingEnabled: Boolean(state.organization.namingEnabled),
+      namingTemplate: state.organization.namingTemplate || DEFAULT_NAMING_TEMPLATE,
+    });
     showToast(`Downloading session archive (${filename}).`, { tone: "info" });
   } catch (err) {
     showToast(err.message || "Unable to download session archive.", {
@@ -2298,6 +3511,7 @@ function getSelectedRoutingModeRadio() {
     [dom.modeAutoDirect, "direct-auto"],
     [dom.modeDirectGemini, "direct-gemini"],
     [dom.modeDirectOpenai, "direct-openai"],
+    [dom.modeDirectNovelai, "direct-novelai"],
     [dom.modeCustom, "custom"],
   ]) {
     if (radio?.checked) return val;
@@ -2306,6 +3520,17 @@ function getSelectedRoutingModeRadio() {
     'input[name="routingMode"]:checked'
   );
   return checked?.value || state.routing.mode;
+}
+
+function getSelectedLayoutThemeRadio() {
+  for (const [radio, val] of [
+    [dom.layoutThemeAdaptive, "adaptive-dock"],
+    [dom.layoutThemeWorkbench, "split-workbench"],
+    [dom.layoutThemeHud, "canvas-hud"],
+  ]) {
+    if (radio?.checked) return val;
+  }
+  return state.layoutTheme || "adaptive-dock";
 }
 
 function syncCustomEndpointFieldsVisibility(modeValue) {
@@ -2325,7 +3550,9 @@ function syncCustomEndpointFieldsVisibility(modeValue) {
 function resetTokenVisibilityToPassword() {
   for (const [input, btn] of [
     [dom.openaiTokenInput, dom.toggleOpenaiTokenVis],
+    [dom.openaiAdminTokenInput, dom.toggleOpenaiAdminTokenVis],
     [dom.geminiTokenInput, dom.toggleGeminiTokenVis],
+    [dom.novelaiTokenInput, dom.toggleNovelaiTokenVis],
     [dom.customTokenInput, dom.toggleCustomTokenVis],
   ]) {
     if (input) input.type = "password";
@@ -2351,19 +3578,374 @@ function toggleTokenInputVisibility(input, btn) {
   }
 }
 
+function renderNamingMacroChips() {
+  const container = dom.namingMacroChips;
+  if (!container || container.childElementCount > 0) return;
+  container.innerHTML = NAMING_MACROS.map(
+    (m) =>
+      `<button type="button" class="macro-chip" data-macro="${escapeHtml(
+        m.token
+      )}" title="${escapeHtml(m.desc)}">${escapeHtml(m.token)}</button>`
+  ).join("");
+}
+
+function updateNamingLivePreview() {
+  if (!dom.namingLivePreview) return;
+  const templateVal =
+    dom.namingTemplateInput?.value.trim() ||
+    state.organization.namingTemplate ||
+    DEFAULT_NAMING_TEMPLATE;
+  const sampleItem = getActiveHistoryItem() || {
+    id: "img_1797182400_sample",
+    createdAt: new Date().toISOString(),
+    provider: state.provider || "gemini",
+    model: state.model || "gemini-nano-banana-3",
+    category: state.organization.activeCategory || "Concept-Art",
+    aspectRatio: state.aspectRatio || "16:9",
+    resolution: state.resolution || "2K",
+    prompt: state.prompt.trim() || "alpine glass pavilion dusk",
+    mimeType: "image/png",
+    filename: "img_sample.png",
+  };
+  dom.namingLivePreview.textContent = formatDownloadFilename(sampleItem, {
+    enabled: true,
+    template: templateVal,
+    index: 1,
+  });
+}
+
+function renderSettingsCategoryTags() {
+  const container = dom.settingsCategoryTags;
+  if (!container) return;
+  const customCats = state.organization.customCategories;
+  if (customCats.length === 0) {
+    container.innerHTML = `<span class="micro-field-label">No custom categories added yet (grouping defaults to Date).</span>`;
+    return;
+  }
+  container.innerHTML = customCats
+    .map(
+      (cat) => `<span class="category-tag-pill">
+        <span>${escapeHtml(cat)}</span>
+        <button type="button" class="category-tag-remove" data-remove-category="${escapeHtml(
+          cat
+        )}" aria-label="Remove category ${escapeHtml(cat)}" title="Remove category">×</button>
+      </span>`
+    )
+    .join("");
+}
+
+function renderServerStatsSection() {
+  const count = Number(state.serverStats?.generationsSinceStart) || 0;
+  const imagesCount = Number(state.serverStats?.imagesGeneratedSinceStart) || 0;
+  const startedAt = state.serverStats?.serverStartedAt;
+
+  if (dom.serverGenerationsCount) {
+    dom.serverGenerationsCount.textContent = count.toLocaleString();
+  }
+  if (dom.serverGenerationsLabel) {
+    dom.serverGenerationsLabel.textContent = `${
+      count === 1 ? "generation" : "generations"
+    } completed since starting the server`;
+  }
+  if (dom.serverStatsMeta) {
+    const startedText = startedAt ? ` · Server up since ${formatTimestamp(startedAt)}` : "";
+    dom.serverStatsMeta.textContent = `${imagesCount.toLocaleString()} ${
+      imagesCount === 1 ? "image" : "images"
+    } exposed${startedText}`;
+  }
+}
+
+async function refreshServerStats({ showFeedback = false } = {}) {
+  try {
+    const res = await fetchStats();
+    if (res) {
+      state.serverStats = {
+        generationsSinceStart: Number(res.generationsSinceStart) || 0,
+        imagesGeneratedSinceStart: Number(res.imagesGeneratedSinceStart) || 0,
+        serverStartedAt: res.serverStartedAt || state.serverStats.serverStartedAt,
+      };
+      if (res.usageSummary) {
+        state.quota.usageSummary = res.usageSummary;
+      }
+      if (res.latestTelemetry) {
+        state.quota.latestTelemetry = {
+          ...state.quota.latestTelemetry,
+          ...res.latestTelemetry,
+        };
+      }
+      renderServerStatsSection();
+      renderQuotaCards();
+      if (showFeedback) {
+        showToast("Refreshed server stats.", { tone: "info" });
+      }
+    }
+  } catch (err) {
+    if (showFeedback) {
+      showToast(err.message || "Unable to fetch server stats.", { tone: "error" });
+    }
+  }
+}
+
+function buildProviderQuotaCardHtml(provider) {
+  const isGemini = provider === "gemini";
+  const providerTitle = isGemini ? "Google Gemini" : "OpenAI";
+  const dotClass = isGemini ? "provider-dot--gemini" : "provider-dot--openai";
+  const planId = isGemini
+    ? dom.geminiPlanSelect?.value || state.subscription.geminiPlan
+    : dom.openaiPlanSelect?.value || state.subscription.openaiPlan;
+  const planMeta =
+    SUBSCRIPTION_PLANS[provider]?.[planId] || SUBSCRIPTION_PLANS[provider].none;
+
+  const imageCap = isGemini
+    ? Math.max(
+        0,
+        Number(
+          dom.geminiImageCapInput?.value ?? state.subscription.geminiMonthlyImageCap
+        ) || 0
+      )
+    : Math.max(
+        0,
+        Number(
+          dom.openaiImageCapInput?.value ?? state.subscription.openaiMonthlyImageCap
+        ) || 0
+      );
+
+  const usdCap = isGemini
+    ? planMeta.monthlyUsd || 0
+    : planId === "custom"
+    ? Math.max(
+        0,
+        Number(dom.openaiUsdCapInput?.value ?? state.subscription.openaiMonthlyUsdCap) || 0
+      )
+    : planMeta.monthlyUsd || 0;
+
+  const localToday = state.quota.usageSummary?.today?.[provider]?.images ?? 0;
+  const localMonth = state.quota.usageSummary?.currentMonth?.[provider]?.images ?? 0;
+  const upstream = state.quota.upstream?.[provider];
+  const rateLimits =
+    upstream?.rateLimits || state.quota.latestTelemetry?.[provider]?.rateLimits || null;
+
+  const verifiedOrg = !isGemini && Boolean(upstream?.orgUsageVerified);
+  const effectiveMonthImages =
+    verifiedOrg && upstream?.monthImagesUsed !== null
+      ? upstream.monthImagesUsed
+      : localMonth;
+
+  let sourceBadge = "Studio Ledger";
+  let sourceVerified = false;
+  if (verifiedOrg) {
+    sourceBadge = "Verified Org API";
+    sourceVerified = true;
+  } else if (upstream?.authVerified) {
+    sourceBadge =
+      isGemini && upstream.authMethod === "oauth-bearer"
+        ? "OAuth Verified"
+        : "Key Verified";
+    sourceVerified = true;
+  }
+
+  const metrics = [];
+  metrics.push(
+    `<div>Used: <strong>${effectiveMonthImages}</strong> ${
+      effectiveMonthImages === 1 ? "image" : "images"
+    } this month <span class="quota-metric-muted">(${localToday} today)</span></div>`
+  );
+
+  let progressPct = null;
+  if (!isGemini && verifiedOrg && upstream?.monthSpendUsd !== null) {
+    const spent = Number(upstream.monthSpendUsd) || 0;
+    if (usdCap > 0) {
+      const remUsd = Math.max(0, usdCap - spent);
+      progressPct = Math.min(100, Math.round((spent / usdCap) * 100));
+      metrics.push(
+        `<div>Credit Spend: <strong>$${spent.toFixed(2)}</strong> used · <strong>$${remUsd.toFixed(
+          2
+        )}</strong> left of $${usdCap.toFixed(0)}</div>`
+      );
+    } else {
+      metrics.push(`<div>Org Spend (Month): <strong>$${spent.toFixed(2)}</strong></div>`);
+    }
+  } else if (usdCap > 0) {
+    metrics.push(
+      `<div class="quota-metric-muted">Plan Allowance: $${usdCap}/mo claimed API credit</div>`
+    );
+  }
+
+  if (imageCap > 0) {
+    const remainingImgs = Math.max(0, imageCap - effectiveMonthImages);
+    if (progressPct === null) {
+      progressPct = Math.min(100, Math.round((effectiveMonthImages / imageCap) * 100));
+    }
+    metrics.push(
+      `<div>Quota Left: <strong>${remainingImgs}</strong> of ${imageCap} images (${
+        100 - Math.min(100, Math.round((effectiveMonthImages / imageCap) * 100))
+      }%)</div>`
+    );
+  }
+
+  if (rateLimits && rateLimits.remainingRequests !== null) {
+    const limPart =
+      rateLimits.limitRequests !== null ? ` / ${rateLimits.limitRequests}` : "";
+    metrics.push(
+      `<div class="quota-metric-muted">Window Requests Left: ${rateLimits.remainingRequests}${limPart}</div>`
+    );
+  }
+
+  const progressHtml =
+    progressPct !== null
+      ? `<div class="quota-progress-track" role="progressbar" aria-valuenow="${progressPct}" aria-valuemin="0" aria-valuemax="100"><div class="quota-progress-fill${
+          progressPct >= 90 ? " is-high" : ""
+        }" style="width:${progressPct}%"></div></div>`
+      : "";
+
+  const noteText = isGemini
+    ? upstream?.quotaNote ||
+      "Set a monthly target or click Sync Quota to verify API Key / Google OAuth Bearer access."
+    : upstream?.orgUsageNote ||
+      "Set a monthly target or enter an sk-admin-… key and click Sync Quota for live billing-cycle spend.";
+
+  return `<div class="quota-card-top">
+      <span class="quota-card-provider"><span class="provider-dot ${dotClass}" aria-hidden="true"></span>${escapeHtml(
+    providerTitle
+  )}</span>
+      <span class="quota-source-pill${sourceVerified ? " is-verified" : ""}">${escapeHtml(
+    sourceBadge
+  )}</span>
+    </div>
+    <div class="quota-metrics-list">${metrics.join("")}</div>
+    ${progressHtml}
+    <p class="quota-note">${escapeHtml(noteText)}</p>`;
+}
+
+function buildNovelAiQuotaCardHtml() {
+  const { acct, estimate, capacity } = computeCurrentNovelAiEstimate();
+  const localToday = state.quota.usageSummary?.today?.novelai?.images ?? 0;
+  const localMonth = state.quota.usageSummary?.currentMonth?.novelai?.images ?? 0;
+  const pct = capacity.quotaPercentLeft;
+  const v5Bat = capacity.v5BatterySummary;
+
+  const metrics = [
+    `<div>Anlas Left: <strong>${capacity.totalAnlas.toLocaleString()}</strong> (${pct}% of ${capacity.tierName})</div>`,
+    `<div class="quota-metric-muted">Sub: ${capacity.fixedAnlas.toLocaleString()} · Purchased: +${capacity.purchasedAnlas.toLocaleString()}</div>`,
+    `<div>Est. Capacity: <strong>${escapeHtml(capacity.estimatedGenerationsAtCurrent)}</strong> <span class="quota-metric-muted">(${localMonth} mo / ${localToday} today)</span></div>`,
+  ];
+  if (v5Bat) {
+    metrics.push(
+      `<div class="quota-metric-muted">V5 Battery: ${v5Bat.percent}% (~${v5Bat.estimatedFreeGensRange} est. free gens · ${escapeHtml(
+        v5Bat.rechargeRateLabel
+      )})</div>`
+    );
+  }
+
+  return `<div class="quota-card-top">
+      <span class="quota-card-provider"><span class="provider-dot provider-dot--novelai" aria-hidden="true"></span>NovelAI (${escapeHtml(
+    capacity.tierName
+  )})</span>
+      <span class="quota-source-pill${acct.isLiveVerified ? " is-verified" : ""}">${
+    acct.isLiveVerified ? "Subscription API" : "Tier Estimator"
+  }</span>
+    </div>
+    <div class="quota-metrics-list">${metrics.join("")}</div>
+    <div class="quota-progress-track" role="progressbar" aria-valuenow="${Math.round(
+      pct
+    )}" aria-valuemin="0" aria-valuemax="100"><div class="quota-progress-fill" style="width:${Math.min(
+    100,
+    pct
+  )}%"></div></div>
+    <p class="quota-note">${escapeHtml(acct.note)} Next gen cost: ${
+    estimate.totalAnlas
+  } Anlas.</p>`;
+}
+
+function renderQuotaCards() {
+  if (dom.geminiQuotaCard) {
+    dom.geminiQuotaCard.innerHTML = buildProviderQuotaCardHtml("gemini");
+  }
+  if (dom.openaiQuotaCard) {
+    dom.openaiQuotaCard.innerHTML = buildProviderQuotaCardHtml("openai");
+  }
+  if (dom.novelaiQuotaCard) {
+    dom.novelaiQuotaCard.innerHTML = buildNovelAiQuotaCardHtml();
+  }
+  renderHeaderQuotaAndAnlas();
+}
+
+async function handleSyncQuotaProbe() {
+  if (state.quota.loading) return;
+  state.quota.loading = true;
+  if (dom.syncQuotaBtn) {
+    dom.syncQuotaBtn.disabled = true;
+    dom.syncQuotaBtn.textContent = "Syncing…";
+  }
+
+  try {
+    const selectedMode = getSelectedRoutingModeRadio();
+    const res = await probeQuota({
+      probeUpstream: true,
+      routing: {
+        mode:
+          selectedMode === "direct-auto" ? "direct-gemini" : selectedMode,
+        savedEndpointId: state.routing.savedEndpointId || "",
+        customEndpoint: dom.customEndpointUrl?.value.trim() || state.routing.customEndpoint,
+        customAuthScheme: dom.customAuthScheme?.value || state.routing.customAuthScheme,
+        geminiAuthType: dom.geminiAuthType?.value || state.routing.geminiAuthType,
+        geminiProjectId:
+          dom.geminiProjectIdInput?.value.trim() || state.routing.geminiProjectId,
+      },
+      tokens: {
+        openaiToken: dom.openaiTokenInput?.value.trim() || state.tokens.openaiToken,
+        openaiAdminToken:
+          dom.openaiAdminTokenInput?.value.trim() || state.tokens.openaiAdminToken,
+        geminiToken: dom.geminiTokenInput?.value.trim() || state.tokens.geminiToken,
+        novelaiToken: dom.novelaiTokenInput?.value.trim() || state.tokens.novelaiToken,
+        customToken: dom.customTokenInput?.value.trim() || state.tokens.customToken,
+      },
+    });
+
+    if (res?.usageSummary) state.quota.usageSummary = res.usageSummary;
+    if (res?.latestTelemetry) state.quota.latestTelemetry = res.latestTelemetry;
+    if (res?.upstream) state.quota.upstream = res.upstream;
+    if (res?.serverStats) state.serverStats = res.serverStats;
+    state.quota.lastCheckedAt = new Date().toISOString();
+
+    renderQuotaCards();
+    renderServerStatsSection();
+    showToast("Synced connection & quota usage telemetry.", { tone: "info" });
+  } catch (err) {
+    showToast(err.message || "Failed to probe quota status.", { tone: "error" });
+  } finally {
+    state.quota.loading = false;
+    if (dom.syncQuotaBtn) {
+      dom.syncQuotaBtn.disabled = false;
+      dom.syncQuotaBtn.textContent = "Check Connection & Sync Quota";
+    }
+  }
+}
+
 function populateSettingsFormFromState() {
-  const { routing, tokens } = state;
+  const { routing, tokens, subscription, organization } = state;
+
+  const themeMap = {
+    "adaptive-dock": dom.layoutThemeAdaptive,
+    "split-workbench": dom.layoutThemeWorkbench,
+    "canvas-hud": dom.layoutThemeHud,
+  };
+  for (const [val, radio] of Object.entries(themeMap)) {
+    if (radio) radio.checked = state.layoutTheme === val;
+  }
 
   const radioMap = {
     "direct-auto": dom.modeAutoDirect,
     "direct-gemini": dom.modeDirectGemini,
     "direct-openai": dom.modeDirectOpenai,
+    "direct-novelai": dom.modeDirectNovelai,
     custom: dom.modeCustom,
   };
   for (const [val, radio] of Object.entries(radioMap)) {
     if (radio) radio.checked = routing.mode === val;
   }
 
+  renderSavedEndpointsUI();
   syncCustomEndpointFieldsVisibility(routing.mode);
 
   if (dom.customEndpointUrl) {
@@ -2371,6 +3953,12 @@ function populateSettingsFormFromState() {
   }
   if (dom.customAuthScheme) {
     dom.customAuthScheme.value = routing.customAuthScheme || "auto";
+  }
+  if (dom.geminiAuthType) {
+    dom.geminiAuthType.value = routing.geminiAuthType || "api-key";
+  }
+  if (dom.geminiProjectIdInput) {
+    dom.geminiProjectIdInput.value = routing.geminiProjectId || "";
   }
   if (dom.geminiTransportSelect) {
     dom.geminiTransportSelect.value =
@@ -2387,11 +3975,25 @@ function populateSettingsFormFromState() {
         "Using server OPENAI_API_KEY fallback (enter to override)";
     }
   }
+  if (dom.openaiAdminTokenInput) {
+    dom.openaiAdminTokenInput.value = tokens.openaiAdminToken || "";
+    if (state.health.serverEnvTokens?.openaiAdmin && !tokens.openaiAdminToken) {
+      dom.openaiAdminTokenInput.placeholder =
+        "Using server OPENAI_ADMIN_KEY fallback (enter to override)";
+    }
+  }
   if (dom.geminiTokenInput) {
     dom.geminiTokenInput.value = tokens.geminiToken || "";
     if (state.health.serverEnvTokens?.gemini && !tokens.geminiToken) {
       dom.geminiTokenInput.placeholder =
         "Using server GEMINI_API_KEY fallback (enter to override)";
+    }
+  }
+  if (dom.novelaiTokenInput) {
+    dom.novelaiTokenInput.value = tokens.novelaiToken || "";
+    if (state.health.serverEnvTokens?.novelai && !tokens.novelaiToken) {
+      dom.novelaiTokenInput.placeholder =
+        "Using server NOVELAI_API_KEY fallback (enter to override)";
     }
   }
   if (dom.customTokenInput) {
@@ -2400,6 +4002,62 @@ function populateSettingsFormFromState() {
   if (dom.rememberTokensCheckbox) {
     dom.rememberTokensCheckbox.checked = Boolean(routing.rememberTokens);
   }
+
+  // Subscription & Quota
+  if (dom.geminiPlanSelect) {
+    dom.geminiPlanSelect.value = subscription.geminiPlan || "none";
+  }
+  if (dom.openaiPlanSelect) {
+    dom.openaiPlanSelect.value = subscription.openaiPlan || "none";
+  }
+  if (dom.geminiImageCapInput) {
+    dom.geminiImageCapInput.value = String(subscription.geminiMonthlyImageCap || 0);
+  }
+  if (dom.openaiImageCapInput) {
+    dom.openaiImageCapInput.value = String(subscription.openaiMonthlyImageCap || 0);
+  }
+  if (dom.openaiUsdCapInput) {
+    dom.openaiUsdCapInput.value = String(subscription.openaiMonthlyUsdCap || 0);
+  }
+  setVisible(dom.customUsdCapWrap, (subscription.openaiPlan || "none") === "custom");
+  if (dom.novelaiTierSelect) {
+    dom.novelaiTierSelect.value = String(subscription.novelaiFallbackTier ?? 3);
+  }
+  if (dom.novelaiManualAnlasInput) {
+    dom.novelaiManualAnlasInput.value = String(
+      subscription.novelaiFallbackAnlas ?? 10000
+    );
+  }
+
+  // Custom Download Naming Format & Macros
+  renderNamingMacroChips();
+  if (dom.enableCustomNamingCheckbox) {
+    dom.enableCustomNamingCheckbox.checked = Boolean(organization.namingEnabled);
+  }
+  if (dom.namingTemplateInput) {
+    dom.namingTemplateInput.value =
+      organization.namingTemplate || DEFAULT_NAMING_TEMPLATE;
+  }
+  setVisible(dom.customNamingFields, Boolean(organization.namingEnabled));
+  updateNamingLivePreview();
+
+  // Date Marking & Categorization
+  if (dom.enableDateMarkingCheckbox) {
+    dom.enableDateMarkingCheckbox.checked = Boolean(organization.dateMarkingEnabled);
+  }
+  if (dom.groupingModeSelect) {
+    dom.groupingModeSelect.value = organization.groupingMode || "date";
+  }
+  populateCategorySelectOptions(
+    dom.settingsActiveCategorySelect,
+    organization.activeCategory
+  );
+  renderSettingsCategoryTags();
+  setVisible(dom.dateMarkingFields, Boolean(organization.dateMarkingEnabled));
+
+  // Stats & Quota cards
+  renderServerStatsSection();
+  renderQuotaCards();
 
   resetTokenVisibilityToPassword();
   setVisible(dom.settingsDeleteConfirm, false);
@@ -2417,7 +4075,7 @@ function openSettingsModal({ focusTokenForProvider = "" } = {}) {
   lastSettingsTriggerEl = document.activeElement;
   populateSettingsFormFromState();
   renderSessionDownloadControls();
-
+  refreshServerStats();
   if (dom.settingsBackdrop) {
     dom.settingsBackdrop.hidden = false;
     dom.settingsBackdrop.removeAttribute("hidden");
@@ -2457,6 +4115,10 @@ function openSettingsModal({ focusTokenForProvider = "" } = {}) {
       }
       if (focusTokenForProvider === "openai" && dom.openaiTokenInput) {
         dom.openaiTokenInput.focus();
+        return;
+      }
+      if (focusTokenForProvider === "novelai" && dom.novelaiTokenInput) {
+        dom.novelaiTokenInput.focus();
         return;
       }
       if (dom.geminiTokenInput) {
@@ -2550,20 +4212,55 @@ function handleSaveSettings(event) {
     }
   }
 
+  setLayoutTheme(getSelectedLayoutThemeRadio());
+
+  // If user explicitly picked a non-custom Direct radio mode, clear savedEndpointId pin unless kept
+  const nextSavedEpId =
+    selectedMode === "direct-gemini" ||
+    selectedMode === "direct-openai" ||
+    selectedMode === "direct-novelai" ||
+    selectedMode === "custom"
+      ? ""
+      : state.routing.savedEndpointId;
+
   updateRoutingAndTokens({
     routingPatch: {
       mode: selectedMode,
+      savedEndpointId: nextSavedEpId,
       customEndpoint: customUrl,
       customAuthScheme: dom.customAuthScheme?.value || "auto",
+      geminiAuthType: dom.geminiAuthType?.value || "api-key",
+      geminiProjectId: dom.geminiProjectIdInput?.value.trim() || "",
       geminiTransport: dom.geminiTransportSelect?.value || "generateContent",
       openaiTransport: dom.openaiTransportSelect?.value || "images",
       rememberTokens: Boolean(dom.rememberTokensCheckbox?.checked),
     },
     tokensPatch: {
       openaiToken: dom.openaiTokenInput?.value || "",
+      openaiAdminToken: dom.openaiAdminTokenInput?.value || "",
       geminiToken: dom.geminiTokenInput?.value || "",
+      novelaiToken: dom.novelaiTokenInput?.value || "",
       customToken: dom.customTokenInput?.value || "",
     },
+  });
+
+  updateSubscriptionPrefs({
+    geminiPlan: dom.geminiPlanSelect?.value || "none",
+    openaiPlan: dom.openaiPlanSelect?.value || "none",
+    geminiMonthlyImageCap: Number(dom.geminiImageCapInput?.value) || 0,
+    openaiMonthlyImageCap: Number(dom.openaiImageCapInput?.value) || 0,
+    openaiMonthlyUsdCap: Number(dom.openaiUsdCapInput?.value) || 0,
+    novelaiFallbackTier: Number(dom.novelaiTierSelect?.value ?? 3),
+    novelaiFallbackAnlas: Number(dom.novelaiManualAnlasInput?.value ?? 10000),
+  });
+  renderSavedEndpointsUI();
+  updateOrganizationPrefs({
+    namingEnabled: Boolean(dom.enableCustomNamingCheckbox?.checked),
+    namingTemplate:
+      dom.namingTemplateInput?.value.trim() || DEFAULT_NAMING_TEMPLATE,
+    dateMarkingEnabled: Boolean(dom.enableDateMarkingCheckbox?.checked),
+    groupingMode: dom.groupingModeSelect?.value || "date",
+    activeCategory: dom.settingsActiveCategorySelect?.value || "",
   });
 
   if (dom.settingsStatusMsg) {
@@ -2572,6 +4269,8 @@ function handleSaveSettings(event) {
   }
 
   renderRouteStatusPill();
+  renderHistorySection();
+  renderQuotaCards();
 
   // Clear stale missing_token error banner if user just supplied credentials
   if (
@@ -2585,7 +4284,7 @@ function handleSaveSettings(event) {
   }
 
   closeSettingsModal();
-  showToast("Routing & API key settings saved.", { tone: "info" });
+  showToast("Studio settings saved.", { tone: "info" });
 }
 
 function trapModalTabFocus(event, containerEl) {
@@ -2671,6 +4370,7 @@ function bindEvents() {
     const modelCap = getModelCapabilities(state.model);
     renderAspectRatioControls(modelCap);
     renderResolutionControls(modelCap);
+    renderHeaderQuotaAndAnlas();
   });
 
   dom.aspectRatioOptions?.addEventListener("click", (e) => {
@@ -2680,12 +4380,14 @@ function bindEvents() {
     const modelCap = getModelCapabilities(state.model);
     renderAspectRatioControls(modelCap);
     renderResolutionControls(modelCap);
+    renderHeaderQuotaAndAnlas();
   });
 
   // Resolution toggle & chip delegation
   dom.toggleResolution?.addEventListener("change", (e) => {
     setParameterToggle("resolution", e.target.checked);
     renderResolutionControls(getModelCapabilities(state.model));
+    renderHeaderQuotaAndAnlas();
   });
 
   dom.resolutionOptions?.addEventListener("click", (e) => {
@@ -2693,6 +4395,7 @@ function bindEvents() {
     if (!chip || chip.disabled) return;
     state.resolution = chip.dataset.resolution;
     renderResolutionControls(getModelCapabilities(state.model));
+    renderHeaderQuotaAndAnlas();
   });
 
   // Thinking / Complexity toggle & chip delegation
@@ -2726,6 +4429,7 @@ function bindEvents() {
     }
     renderToolsControls(modelCap);
     renderImageCountControls(modelCap);
+    renderHeaderQuotaAndAnlas();
   });
 
   // Image count stepper & direct input
@@ -2733,6 +4437,7 @@ function bindEvents() {
     const modelCap = getModelCapabilities(state.model);
     state.count = Math.max(1, (Number(state.count) || 1) - 1);
     renderImageCountControls(modelCap);
+    renderHeaderQuotaAndAnlas();
   });
 
   dom.imageCountPlus?.addEventListener("click", () => {
@@ -2740,6 +4445,7 @@ function bindEvents() {
     const max = getEffectiveMaxImages(modelCap, state.selectedTools);
     state.count = Math.min(max, (Number(state.count) || 1) + 1);
     renderImageCountControls(modelCap);
+    renderHeaderQuotaAndAnlas();
   });
 
   dom.imageCountInput?.addEventListener("change", (e) => {
@@ -2748,6 +4454,7 @@ function bindEvents() {
     const parsed = Math.round(Number(e.target.value) || 1);
     state.count = Math.max(1, Math.min(max, parsed));
     renderImageCountControls(modelCap);
+    renderHeaderQuotaAndAnlas();
   });
 
   // Prompt textarea & Ctrl/Cmd+Enter submit
@@ -2889,6 +4596,248 @@ function bindEvents() {
   dom.downloadCurrentBtn?.addEventListener("click", downloadCurrentPreviewImage);
   dom.dismissErrorBtn?.addEventListener("click", hidePreviewError);
 
+  // Provider-Aware Upscale & NovelAI Director Tools
+  dom.upscaleOptionSelect?.addEventListener("change", () => {
+    renderUpscaleControls(getModelCapabilities(state.model));
+  });
+  dom.stageUpscaleBtn?.addEventListener("click", handleStageUpscaleClick);
+  dom.stageUpscaleBtn?.addEventListener("mouseenter", () => {
+    state.naiOptions.hoveredTool = "upscale";
+    renderHeaderQuotaAndAnlas();
+  });
+  dom.stageUpscaleBtn?.addEventListener("mouseleave", () => {
+    state.naiOptions.hoveredTool = null;
+    renderHeaderQuotaAndAnlas();
+  });
+
+  dom.naiDirectorToolbar?.addEventListener("mouseover", (e) => {
+    const btn = e.target.closest("[data-director-tool]");
+    if (!btn) return;
+    state.naiOptions.hoveredTool = `director:${btn.dataset.directorTool}`;
+    renderHeaderQuotaAndAnlas();
+  });
+  dom.naiDirectorToolbar?.addEventListener("mouseleave", () => {
+    state.naiOptions.hoveredTool = null;
+    renderHeaderQuotaAndAnlas();
+  });
+  dom.naiDirectorToolbar?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-director-tool]");
+    if (!btn) return;
+    const tool = btn.dataset.directorTool;
+    if (tool === "emotion" || tool === "colorize") {
+      state.naiOptions.activeDirectorTool = tool;
+      if (dom.naiDirectorActiveLabel) {
+        dom.naiDirectorActiveLabel.textContent = `Director: ${tool}`;
+      }
+      setVisible(dom.naiDirectorEmotionSelect, tool === "emotion");
+      setVisible(dom.naiDirectorOptionsBar, true);
+      return;
+    }
+    executeNovelAiDirectorTool(tool);
+  });
+  dom.naiDirectorApplyBtn?.addEventListener("click", () => {
+    if (state.naiOptions.activeDirectorTool) {
+      executeNovelAiDirectorTool(state.naiOptions.activeDirectorTool);
+    }
+  });
+  dom.naiDirectorCancelBtn?.addEventListener("click", () => {
+    setVisible(dom.naiDirectorOptionsBar, false);
+  });
+
+  // Header Saved Endpoint Quick-Switcher & Quota Hover/Tap Popover
+  dom.savedEndpointSwitcher?.addEventListener("change", (e) => {
+    const epId = e.target.value;
+    updateRoutingAndTokens({ routingPatch: { savedEndpointId: epId } });
+    if (epId) {
+      const saved = state.savedEndpoints.find((x) => x.id === epId);
+      if (saved) {
+        selectProvider(saved.protocolFamily);
+        renderAllCapabilityControls();
+        showToast(
+          `Switched to Vault endpoint "${saved.name}" (${saved.protocolFamily.toUpperCase()} layout active).`,
+          { tone: "info" }
+        );
+      }
+    }
+    renderSavedEndpointsUI();
+    renderRouteStatusPill();
+  });
+
+  const setHeaderQuotaOpen = (open) => {
+    setVisible(dom.headerQuotaPopover, open);
+    dom.headerQuotaPill?.setAttribute("aria-expanded", String(open));
+  };
+  dom.headerQuotaWrap?.addEventListener("mouseenter", () => {
+    if (window.matchMedia("(hover: hover)").matches) {
+      renderHeaderQuotaAndAnlas();
+      setHeaderQuotaOpen(true);
+    }
+  });
+  dom.headerQuotaWrap?.addEventListener("mouseleave", () => {
+    if (window.matchMedia("(hover: hover)").matches && !isQuotaPopoverPinned) {
+      setHeaderQuotaOpen(false);
+    }
+  });
+  dom.headerQuotaPill?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    isQuotaPopoverPinned = !isQuotaPopoverPinned;
+    if (isQuotaPopoverPinned) renderHeaderQuotaAndAnlas();
+    setHeaderQuotaOpen(isQuotaPopoverPinned);
+  });
+  document.addEventListener("click", (e) => {
+    if (isQuotaPopoverPinned && dom.headerQuotaWrap && !dom.headerQuotaWrap.contains(e.target)) {
+      isQuotaPopoverPinned = false;
+      setHeaderQuotaOpen(false);
+    }
+  });
+
+  // HUD Floating Parameter Collapse Toggle (Option 3 Layout Theme)
+  dom.hudToggleParamsBtn?.addEventListener("click", () => {
+    state.hudParamsCollapsed = !state.hudParamsCollapsed;
+    dom.controlsDock?.classList.toggle("is-hud-collapsed", state.hudParamsCollapsed);
+    dom.hudToggleParamsBtn.setAttribute("aria-expanded", String(!state.hudParamsCollapsed));
+    dom.hudToggleParamsBtn.textContent = state.hudParamsCollapsed
+      ? "Parameters ▴"
+      : "Parameters ▾";
+  });
+
+  // NovelAI Sub-Tabs, Sliders, Reference Modes & 2D Character Positioning Pad
+  dom.naiSubtabsBar?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-nai-tab]");
+    if (!btn) return;
+    state.naiOptions.activeSubtab = btn.dataset.naiTab;
+    renderNovelAiControls();
+  });
+  dom.naiUcInput?.addEventListener("input", (e) => {
+    state.naiOptions.negativePrompt = e.target.value;
+  });
+  dom.naiUcPresetSelect?.addEventListener("change", (e) => {
+    state.naiOptions.ucPreset = Number(e.target.value) || 0;
+  });
+  dom.naiStepsInput?.addEventListener("input", (e) => {
+    state.naiOptions.steps = Number(e.target.value) || 28;
+    renderNovelAiControls();
+    renderHeaderQuotaAndAnlas();
+  });
+  dom.naiScaleInput?.addEventListener("input", (e) => {
+    state.naiOptions.scale = Number(e.target.value) || 5;
+    renderNovelAiControls();
+  });
+  dom.naiSamplerSelect?.addEventListener("change", (e) => {
+    state.naiOptions.sampler = e.target.value;
+  });
+  dom.naiNoiseSelect?.addEventListener("change", (e) => {
+    state.naiOptions.noiseSchedule = e.target.value;
+  });
+  dom.naiRefModeSelect?.addEventListener("change", (e) => {
+    state.naiOptions.referenceMode = e.target.value;
+    renderNovelAiControls();
+    renderHeaderQuotaAndAnlas();
+  });
+  dom.naiPreciseTypeSelect?.addEventListener("change", (e) => {
+    state.naiOptions.preciseRefType = e.target.value;
+    renderNovelAiControls();
+  });
+  dom.naiPreciseStrengthInput?.addEventListener("input", (e) => {
+    state.naiOptions.preciseStrength = Number(e.target.value) || 1;
+    renderNovelAiControls();
+  });
+  dom.naiPreferOutfitCheckbox?.addEventListener("change", (e) => {
+    state.naiOptions.preferSameOutfit = Boolean(e.target.checked);
+  });
+  dom.naiPreciseFidelityInput?.addEventListener("input", (e) => {
+    state.naiOptions.preciseFidelity = Number(e.target.value) || 0.8;
+    renderNovelAiControls();
+  });
+  dom.naiVibeStrengthInput?.addEventListener("input", (e) => {
+    state.naiOptions.vibeStrength = Number(e.target.value) || 0.6;
+    renderNovelAiControls();
+  });
+  dom.naiVibeInfoInput?.addEventListener("input", (e) => {
+    state.naiOptions.vibeInfoExtracted = Number(e.target.value) || 1.0;
+    renderNovelAiControls();
+  });
+  dom.naiImg2imgStrengthInput?.addEventListener("input", (e) => {
+    state.naiOptions.img2imgStrength = Number(e.target.value) || 0.55;
+    renderNovelAiControls();
+    renderHeaderQuotaAndAnlas();
+  });
+  dom.naiImg2imgNoiseInput?.addEventListener("input", (e) => {
+    state.naiOptions.img2imgNoise = Number(e.target.value) || 0;
+    renderNovelAiControls();
+  });
+
+  dom.naiUseCoordsCheckbox?.addEventListener("change", (e) => {
+    state.naiOptions.useCoords = Boolean(e.target.checked);
+  });
+  dom.naiAddCharBtn?.addEventListener("click", () => {
+    const maxChars = state.model.startsWith("nai-diffusion-5") ? 22 : 6;
+    if (state.naiOptions.characters.length >= maxChars) {
+      showToast(`Maximum ${maxChars} characters reached for this model.`, {
+        tone: "warning",
+      });
+      return;
+    }
+    const count = state.naiOptions.characters.length;
+    state.naiOptions.characters.push({
+      prompt: "",
+      uc: "",
+      x: Number((0.25 + (count % 3) * 0.25).toFixed(2)),
+      y: 0.5,
+    });
+    state.naiOptions.selectedCharIndex = state.naiOptions.characters.length - 1;
+    state.naiOptions.useCoords = true;
+    renderNovelAiCharacters(getModelCapabilities(state.model));
+  });
+  dom.naiCharPad?.addEventListener("click", (e) => {
+    const rect = dom.naiCharPad.getBoundingClientRect();
+    const x = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+    const y = Math.max(0.08, Math.min(0.92, (e.clientY - rect.top) / rect.height));
+    if (state.naiOptions.characters.length === 0) {
+      state.naiOptions.characters.push({
+        prompt: "",
+        uc: "",
+        x: Number(x.toFixed(2)),
+        y: Number(y.toFixed(2)),
+      });
+      state.naiOptions.selectedCharIndex = 0;
+    } else {
+      const idx = state.naiOptions.selectedCharIndex;
+      if (state.naiOptions.characters[idx]) {
+        state.naiOptions.characters[idx].x = Number(x.toFixed(2));
+        state.naiOptions.characters[idx].y = Number(y.toFixed(2));
+      }
+    }
+    state.naiOptions.useCoords = true;
+    renderNovelAiCharacters(getModelCapabilities(state.model));
+  });
+  dom.naiCharList?.addEventListener("click", (e) => {
+    const selBtn = e.target.closest("[data-select-char]");
+    if (selBtn) {
+      state.naiOptions.selectedCharIndex = Number(selBtn.dataset.selectChar) || 0;
+      renderNovelAiCharacters(getModelCapabilities(state.model));
+      return;
+    }
+    const rmBtn = e.target.closest("[data-remove-char]");
+    if (rmBtn) {
+      const idx = Number(rmBtn.dataset.removeChar);
+      state.naiOptions.characters.splice(idx, 1);
+      renderNovelAiCharacters(getModelCapabilities(state.model));
+    }
+  });
+  dom.naiCharList?.addEventListener("input", (e) => {
+    if (e.target.dataset.charPrompt !== undefined) {
+      const idx = Number(e.target.dataset.charPrompt);
+      if (state.naiOptions.characters[idx]) {
+        state.naiOptions.characters[idx].prompt = e.target.value;
+      }
+    } else if (e.target.dataset.charUc !== undefined) {
+      const idx = Number(e.target.dataset.charUc);
+      if (state.naiOptions.characters[idx]) {
+        state.naiOptions.characters[idx].uc = e.target.value;
+      }
+    }
+  });
   dom.previewBatchStrip?.addEventListener("click", (e) => {
     const thumb = e.target.closest("[data-batch-item-id]");
     if (!thumb) return;
@@ -2962,7 +4911,66 @@ function bindEvents() {
     renderHistorySection();
   });
 
+  // Archive Date Marking & Custom Category controls
+  dom.archiveToggleMarking?.addEventListener("change", (e) => {
+    updateOrganizationPrefs({
+      dateMarkingEnabled: Boolean(e.target.checked),
+    });
+    if (dom.enableDateMarkingCheckbox) {
+      dom.enableDateMarkingCheckbox.checked = Boolean(e.target.checked);
+    }
+    setVisible(dom.dateMarkingFields, Boolean(e.target.checked));
+    renderHistorySection();
+  });
+
+  dom.groupByDateBtn?.addEventListener("click", () => {
+    updateOrganizationPrefs({ groupingMode: "date" });
+    if (dom.groupingModeSelect) dom.groupingModeSelect.value = "date";
+    renderHistorySection();
+  });
+
+  dom.groupByCategoryBtn?.addEventListener("click", () => {
+    updateOrganizationPrefs({ groupingMode: "category" });
+    if (dom.groupingModeSelect) dom.groupingModeSelect.value = "category";
+    renderHistorySection();
+  });
+
+  dom.activeCategorySelect?.addEventListener("change", (e) => {
+    updateOrganizationPrefs({ activeCategory: e.target.value });
+    if (dom.settingsActiveCategorySelect) {
+      dom.settingsActiveCategorySelect.value = e.target.value;
+    }
+  });
+
+  dom.quickAddCategoryBtn?.addEventListener("click", () => {
+    handleAddCategoryFromInput(dom.quickAddCategoryInput, {
+      selectAsActive: true,
+    });
+  });
+
+  dom.quickAddCategoryInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleAddCategoryFromInput(dom.quickAddCategoryInput, {
+        selectAsActive: true,
+      });
+    }
+  });
+
+  dom.historyList?.addEventListener("change", (e) => {
+    const catSelect = e.target.closest('[data-action="set-category"]');
+    if (catSelect) {
+      e.stopPropagation();
+      handleAssignHistoryCategory(catSelect.dataset.historyId, catSelect.value);
+    }
+  });
+
   dom.historyList?.addEventListener("click", (e) => {
+    if (e.target.closest('[data-action="set-category"]')) {
+      e.stopPropagation();
+      return;
+    }
+
     const deleteBtn = e.target.closest('[data-action="delete-item"]');
     if (deleteBtn) {
       e.stopPropagation();
@@ -2985,7 +4993,7 @@ function bindEvents() {
 
   dom.historyList?.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
-    if (e.target.closest("button")) return;
+    if (e.target.closest("button, select")) return;
     const card = e.target.closest("[data-history-id]");
     if (!card) return;
     e.preventDefault();
@@ -3053,6 +5061,10 @@ function bindEvents() {
     if (e.target.name === "routingMode") {
       syncCustomEndpointFieldsVisibility(getSelectedRoutingModeRadio());
     }
+    if (e.target.name === "layoutTheme") {
+      setLayoutTheme(getSelectedLayoutThemeRadio());
+      window.requestAnimationFrame(applyPreviewZoom);
+    }
     if (e.target === dom.rememberTokensCheckbox) {
       // Immediately migrate existing persisted tokens between localStorage & sessionStorage
       updateRoutingAndTokens({
@@ -3074,13 +5086,145 @@ function bindEvents() {
   dom.toggleOpenaiTokenVis?.addEventListener("click", () =>
     toggleTokenInputVisibility(dom.openaiTokenInput, dom.toggleOpenaiTokenVis)
   );
+  dom.toggleOpenaiAdminTokenVis?.addEventListener("click", () =>
+    toggleTokenInputVisibility(
+      dom.openaiAdminTokenInput,
+      dom.toggleOpenaiAdminTokenVis
+    )
+  );
   dom.toggleGeminiTokenVis?.addEventListener("click", () =>
     toggleTokenInputVisibility(dom.geminiTokenInput, dom.toggleGeminiTokenVis)
+  );
+  dom.toggleNovelaiTokenVis?.addEventListener("click", () =>
+    toggleTokenInputVisibility(dom.novelaiTokenInput, dom.toggleNovelaiTokenVis)
   );
   dom.toggleCustomTokenVis?.addEventListener("click", () =>
     toggleTokenInputVisibility(dom.customTokenInput, dom.toggleCustomTokenVis)
   );
 
+  // Subscription & Quota controls inside Settings
+  for (const el of [
+    dom.geminiPlanSelect,
+    dom.openaiPlanSelect,
+    dom.geminiImageCapInput,
+    dom.openaiImageCapInput,
+    dom.openaiUsdCapInput,
+    dom.novelaiTierSelect,
+    dom.novelaiManualAnlasInput,
+  ]) {
+    el?.addEventListener("change", () => {
+      setVisible(
+        dom.customUsdCapWrap,
+        (dom.openaiPlanSelect?.value || "none") === "custom"
+      );
+      renderQuotaCards();
+    });
+    el?.addEventListener("input", () => renderQuotaCards());
+  }
+  dom.syncQuotaBtn?.addEventListener("click", handleSyncQuotaProbe);
+
+  // Server AES-256-GCM Endpoint Vault controls inside Settings
+  dom.vaultSaveEpBtn?.addEventListener("click", handleSaveVaultEndpointClick);
+  dom.vaultEndpointsList?.addEventListener("click", async (e) => {
+    const useBtn = e.target.closest("[data-vault-use]");
+    if (useBtn) {
+      const epId = useBtn.dataset.vaultUse;
+      const ep = state.savedEndpoints.find((x) => x.id === epId);
+      if (ep) {
+        updateRoutingAndTokens({ routingPatch: { savedEndpointId: ep.id } });
+        selectProvider(ep.protocolFamily);
+        renderAllCapabilityControls();
+        renderSavedEndpointsUI();
+        renderRouteStatusPill();
+        showToast(
+          `Activated Vault endpoint "${ep.name}" (${ep.protocolFamily.toUpperCase()} layout active).`,
+          { tone: "info" }
+        );
+      }
+      return;
+    }
+    const delBtn = e.target.closest("[data-vault-delete]");
+    if (delBtn) {
+      const epId = delBtn.dataset.vaultDelete;
+      delBtn.disabled = true;
+      try {
+        const res = await deleteVaultEndpoint(epId);
+        if (Array.isArray(res?.endpoints)) {
+          state.savedEndpoints = res.endpoints;
+        } else {
+          state.savedEndpoints = state.savedEndpoints.filter((x) => x.id !== epId);
+        }
+        if (state.routing.savedEndpointId === epId) {
+          updateRoutingAndTokens({ routingPatch: { savedEndpointId: "" } });
+        }
+        renderSavedEndpointsUI();
+        renderRouteStatusPill();
+        showToast("Removed saved endpoint from server vault.", { tone: "info" });
+      } catch (err) {
+        delBtn.disabled = false;
+        showToast(err.message || "Failed to delete saved endpoint.", { tone: "error" });
+      }
+    }
+  });
+
+  // Custom Download Naming & Macro controls
+  dom.enableCustomNamingCheckbox?.addEventListener("change", (e) => {
+    setVisible(dom.customNamingFields, Boolean(e.target.checked));
+    updateNamingLivePreview();
+  });
+  dom.namingTemplateInput?.addEventListener("input", updateNamingLivePreview);
+  dom.resetNamingTemplateBtn?.addEventListener("click", () => {
+    if (dom.namingTemplateInput) {
+      dom.namingTemplateInput.value = DEFAULT_NAMING_TEMPLATE;
+      updateNamingLivePreview();
+      dom.namingTemplateInput.focus();
+    }
+  });
+  dom.namingMacroChips?.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-macro]");
+    if (!chip || !dom.namingTemplateInput) return;
+    const macro = chip.dataset.macro;
+    const input = dom.namingTemplateInput;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = `${input.value.slice(0, start)}${macro}${input.value.slice(end)}`;
+    const caret = start + macro.length;
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    updateNamingLivePreview();
+  });
+
+  // Date Marking & Custom Category controls inside Settings
+  dom.enableDateMarkingCheckbox?.addEventListener("change", (e) => {
+    setVisible(dom.dateMarkingFields, Boolean(e.target.checked));
+  });
+  dom.settingsAddCategoryBtn?.addEventListener("click", () => {
+    handleAddCategoryFromInput(dom.settingsNewCategoryInput, {
+      selectAsActive: false,
+    });
+  });
+  dom.settingsNewCategoryInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleAddCategoryFromInput(dom.settingsNewCategoryInput, {
+        selectAsActive: false,
+      });
+    }
+  });
+  dom.settingsCategoryTags?.addEventListener("click", (e) => {
+    const removeBtn = e.target.closest("[data-remove-category]");
+    if (!removeBtn) return;
+    const cat = removeBtn.dataset.removeCategory;
+    removeCustomCategory(cat);
+    renderSettingsCategoryTags();
+    renderHistorySection();
+    showToast(`Removed category "${cat}" from custom list.`, { tone: "info" });
+  });
+
+  // Server Stats refresh button
+  dom.refreshStatsBtn?.addEventListener("click", () =>
+    refreshServerStats({ showFeedback: true })
+  );
   // Global keyboard priority stack (Escape & Focus Trap)
   document.addEventListener("keydown", (e) => {
     if (e.key === "Tab") {
@@ -3093,6 +5237,13 @@ function bindEvents() {
     }
 
     if (e.key === "Escape") {
+      if (isQuotaPopoverPinned) {
+        e.preventDefault();
+        isQuotaPopoverPinned = false;
+        setVisible(dom.headerQuotaPopover, false);
+        dom.headerQuotaPill?.setAttribute("aria-expanded", "false");
+        return;
+      }
       if (dom.settingsDeleteConfirm && !dom.settingsDeleteConfirm.hidden) {
         e.preventDefault();
         toggleSettingsDeleteConfirm(false);
@@ -3136,10 +5287,24 @@ async function hydrateFromBackend() {
       checked: true,
       serverEnvTokens: {
         openai: Boolean(healthRes.value.serverEnvTokens?.openai),
+        openaiAdmin: Boolean(healthRes.value.serverEnvTokens?.openaiAdmin),
         gemini: Boolean(healthRes.value.serverEnvTokens?.gemini),
+        novelai: Boolean(healthRes.value.serverEnvTokens?.novelai),
       },
       historyCount: Number(healthRes.value.historyCount) || 0,
     };
+    if (Array.isArray(healthRes.value.savedEndpoints)) {
+      state.savedEndpoints = healthRes.value.savedEndpoints;
+    }
+    if (healthRes.value.serverStats) {
+      state.serverStats = {
+        ...state.serverStats,
+        ...healthRes.value.serverStats,
+      };
+    }
+    if (healthRes.value.usageSummary) {
+      state.quota.usageSummary = healthRes.value.usageSummary;
+    }
   } else {
     state.health.checked = true;
   }
@@ -3183,20 +5348,38 @@ async function hydrateFromBackend() {
     }
   }
 
+  // If an active saved endpoint is pinned, align initial provider to its protocolFamily
+  if (state.routing.savedEndpointId) {
+    const activeEp = state.savedEndpoints.find(
+      (ep) => ep.id === state.routing.savedEndpointId
+    );
+    if (activeEp && activeEp.protocolFamily !== state.provider) {
+      selectProvider(activeEp.protocolFamily);
+      renderAllCapabilityControls();
+    }
+  }
+
+  renderSavedEndpointsUI();
   renderRouteStatusPill();
   renderSessionDownloadControls();
   renderHistorySection();
   renderPreviewStage();
+  renderServerStatsSection();
+  renderQuotaCards();
+  renderHeaderQuotaAndAnlas();
 }
 
 function initStudioApp() {
   cacheDom();
+  setLayoutTheme(state.layoutTheme);
 
   // Ensure transient overlays & confirm bars start cleanly hidden
   setVisible(dom.previewLoading, false);
   setVisible(dom.previewError, false);
   setVisible(dom.historyConfirmBar, false);
   setVisible(dom.settingsDeleteConfirm, false);
+  setVisible(dom.headerQuotaPopover, false);
+  setVisible(dom.naiDirectorOptionsBar, false);
 
   if (dom.toggleHistoryBtn) {
     dom.toggleHistoryBtn.setAttribute(
@@ -3206,6 +5389,7 @@ function initStudioApp() {
   }
 
   renderAllCapabilityControls();
+  renderSavedEndpointsUI();
   updatePromptCharCount();
   renderSessionDownloadControls();
   renderHistorySection();
