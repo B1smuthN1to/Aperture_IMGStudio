@@ -603,6 +603,7 @@ body {
 
   .header-actions-cluster {
     gap: 5px;
+    flex-wrap: nowrap;
   }
 
   .header-btn-label {

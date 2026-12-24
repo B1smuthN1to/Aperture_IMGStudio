@@ -1,0 +1,17 @@
+# Persisted SQLite history & generated images
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Environment, API keys & AES-256-GCM Server Vault files
+.env
+.env.*
+!.env.example
+.vault.key
+*.vault.json
+
+# Dependencies & OS metadata
+node_modules/
+.DS_Store
+Thumbs.db

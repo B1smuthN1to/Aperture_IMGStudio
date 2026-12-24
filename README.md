@@ -4,6 +4,23 @@ Zero-dependency full-stack web studio and protocol-translating backend router bu
 
 ---
 
+## Interface Preview
+
+![Adaptive Optical Dock — Google Gemini Nano Banana 3](docs/screenshots/01-adaptive-dock-gemini.png)
+*Layout 1 (**Adaptive Optical Dock**) running **Google Gemini Nano Banana 3** (`4K`, `16:9`, Thinking `Medium`, Google Web & Image Grounding) with prompt-driven stage upscaling and Date/Category-grouped archive.*
+
+| Three-Column Workbench (NovelAI V5 + Live Anlas Tracker) | Canvas-First Floating HUD (OpenAI GPT-Image 2.6) |
+| :---: | :---: |
+| ![Three-Column Workbench — NovelAI V5 & Live Anlas Popover](docs/screenshots/02-novelai-v5-workbench.png) | ![Canvas-First Floating HUD — OpenAI GPT-Image 2.6 Sunburst](docs/screenshots/03-canvas-hud-openai.png) |
+| *Layout 2 (**Three-Column Workbench**) with NovelAI V5 Outfit Reference, 2D Multi-Character Spatial Positioning pad, Director Tools, 4× Neural Upscale, and live Opus Anlas & V5 Weekly Battery tracker.* | *Layout 3 (**Canvas-First Floating HUD**) showcasing full-bleed darkroom framing with a collapsible translucent glass composer and OpenAI `4K` Prompt Upscaling.* |
+
+| Studio Layout Themes & AES-256-GCM Endpoint Vault | Mobile Responsive View (`390×844`) & Tap Anlas Popover |
+| :---: | :---: |
+| ![Settings — Layout Theme Switcher & Server AES-256-GCM Vault](docs/screenshots/04-settings-vault-themes.png) | <img src="docs/screenshots/05-mobile-responsive-anlas.png" alt="Mobile Responsive View with Tap-to-Open Anlas Popover" width="240" /> |
+| *Live theme selector and server-side **AES-256-GCM** encrypted custom endpoint vault storing sealed keys behind opaque IDs and masked hints.* | *Zero-overflow mobile layout with slide-over archive drawer and finger-tap Anlas/tier capacity popover.* |
+
+---
+
 ## Features
 
 - **Selectable Studio UI Layout Themes**:
@@ -192,7 +209,13 @@ flowchart LR
 ├── package.json                       # Scripts: start, dev, test (zero external dependencies)
 ├── docs/
 │   ├── API_ROUTING_ARCHITECTURE.md    # Deep-dive on upstream transports and payload schemas
-│   └── UI_UX_DESIGN_SPEC.md           # Design tokens, responsive breakpoints, and interaction contracts
+│   ├── UI_UX_DESIGN_SPEC.md           # Design tokens, responsive breakpoints, and interaction contracts
+│   └── screenshots/                   # Frontend showcase screenshots embedded in README.md
+│       ├── 01-adaptive-dock-gemini.png
+│       ├── 02-novelai-v5-workbench.png
+│       ├── 03-canvas-hud-openai.png
+│       ├── 04-settings-vault-themes.png
+│       └── 05-mobile-responsive-anlas.png
 ├── public/
 │   ├── index.html                     # Studio shell, NovelAI tools, Anlas popover, & Settings modal
 │   ├── js/

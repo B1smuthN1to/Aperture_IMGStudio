@@ -1117,6 +1117,7 @@ kbd {
 
 .control-card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -3067,10 +3068,16 @@ html[data-layout="canvas-hud"] .hud-only-toggle {
 }
 
 @media (max-width: 679px) {
-  .route-status-pill {
-    max-width: 142px;
+  .saved-ep-switcher-wrap,
+  .route-status-pill,
+  .header-quota-track {
+    display: none;
+  }
+
+  .header-quota-pill {
     height: 38px;
     padding: 0 9px;
+    gap: 6px;
   }
 
   .header-btn,
