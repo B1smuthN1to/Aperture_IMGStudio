@@ -1,9 +1,11 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveOpenAiSizeAndQuality, getModelCapabilities } from "../shared/models.js";
-
+import { formatDownloadFilename, dedupeFilenames } from "../shared/naming.js";
+import { estimateNovelAiAnlas, computeNovelAiQuotaCapacity } from "../shared/anlas.js";
+import { buildZipArchive } from "../server/zip.js";
 // Valid 1x1 RGBA PNG base64 fixture
 const SAMPLE_PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -158,6 +160,97 @@ describe("AI Image Studio Backend Router & Persistence", () => {
             }),
             { status: 200, headers: { "Content-Type": "application/json" } }
           );
+        }
+
+        // OpenAI / Gemini /models probe
+        if (url.pathname.endsWith("/models") && req.method === "GET") {
+          return new Response(
+            JSON.stringify({
+              models: [{ name: "models/gemini-nano-banana-3" }],
+              data: [{ id: "gpt-image-2.6-sunburst" }],
+            }),
+            {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                "x-ratelimit-limit-requests": "500",
+                "x-ratelimit-remaining-requests": "487",
+              },
+            }
+          );
+        }
+
+        // OpenAI Organization Usage Images API (/organization/usage/images)
+        if (url.pathname.endsWith("/organization/usage/images") && req.method === "GET") {
+          return new Response(
+            JSON.stringify({
+              object: "page",
+              data: [
+                {
+                  object: "bucket",
+                  results: [{ images: 14, num_model_requests: 9 }],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        // OpenAI Organization Costs API (/organization/costs)
+        if (url.pathname.endsWith("/organization/costs") && req.method === "GET") {
+          return new Response(
+            JSON.stringify({
+              object: "page",
+              data: [
+                {
+                  object: "bucket",
+                  results: [{ amount: { value: 18.75, currency: "usd" } }],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        // NovelAI /user/subscription
+        if (url.pathname.endsWith("/user/subscription") && req.method === "GET") {
+          return Response.json({
+            tier: 3,
+            active: true,
+            trainingStepsLeft: {
+              fixedTrainingStepsLeft: 9240,
+              purchasedTrainingSteps: 320,
+            },
+            usage: {
+              percent: 96,
+              purchasedPercent: 0,
+              isNegative: false,
+              timeUntilNextPercent: 7888,
+            },
+          });
+        }
+
+        // NovelAI /ai/generate-image, /ai/augment-image, /ai/upscale (returns binary/octet-stream ZIP)
+        if (
+          (url.pathname.endsWith("/ai/generate-image") ||
+            url.pathname.endsWith("/ai/augment-image") ||
+            url.pathname.endsWith("/ai/upscale")) &&
+          req.method === "POST"
+        ) {
+          const pngBytes = new Uint8Array(Buffer.from(SAMPLE_PNG_B64, "base64"));
+          const nSamples = Number(parsedBody?.parameters?.n_samples) || 1;
+          const entries = Array.from({ length: nSamples }, (_, i) => ({
+            name: `image_${i}.png`,
+            data: pngBytes,
+          }));
+          const zipPayload = buildZipArchive(entries);
+          return new Response(zipPayload, {
+            status: 200,
+            headers: {
+              "Content-Type": "binary/octet-stream",
+              "Content-Disposition": "attachment; filename=images.zip",
+            },
+          });
         }
 
         return new Response("Unknown mock route", { status: 404 });
@@ -446,5 +539,352 @@ describe("AI Image Studio Backend Router & Persistence", () => {
 
     const afterHist = await (await fetch(`${studioUrl}/api/history`)).json();
     expect(afterHist.items.length).toBe(0);
+  });
+
+  test("Expands custom download naming macros safely and applies deduplicated macro names inside session ZIP", async () => {
+    const sampleItem = {
+      id: "img_1797182400_abc12",
+      createdAt: "2026-12-13T14:05:09.000Z",
+      provider: "gemini",
+      model: "gemini-nano-banana-3",
+      category: "Character Concepts/../../evil",
+      aspectRatio: "16:9",
+      resolution: "2K",
+      prompt: 'Studio portrait: "neon" <cyber>?',
+      mimeType: "image/png",
+      filename: "img_1797182400_abc12.png",
+    };
+
+    const formatted = formatDownloadFilename(sampleItem, {
+      enabled: true,
+      template: "{YYYY}-{MM}-{DD}_{category}_{provider}_{ratio}_{index}",
+      index: 3,
+      useUtc: true,
+    });
+    expect(formatted).toBe("2026-12-13_Character-Concepts-evil_gemini_16x9_03.png");
+    expect(formatted).not.toContain("..");
+    expect(formatted).not.toContain("/");
+
+    const deduped = dedupeFilenames(["2026-12-13_frame.png", "2026-12-13_frame.png", "2026-12-13_frame.png"]);
+    expect(deduped).toEqual([
+      "2026-12-13_frame.png",
+      "2026-12-13_frame_2.png",
+      "2026-12-13_frame_3.png",
+    ]);
+
+    // Generate 2 batch images with an initial category, reassign one via PATCH, and export macro-named ZIP
+    const genRes = await fetch(`${studioUrl}/api/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess_gamma",
+        model: "gpt-image-2.6-sunburst",
+        prompt: "Editorial watch study",
+        category: "Product Shots",
+        settings: { count: 2 },
+        routing: {
+          mode: "custom",
+          customEndpoint: mockUrl,
+          token: "sk-test-openai",
+        },
+      }),
+    });
+    expect(genRes.status).toBe(200);
+    const genData = await genRes.json();
+    expect(genData.items[0].category).toBe("Product Shots");
+    expect(genData.serverStats.generationsSinceStart).toBeGreaterThanOrEqual(6);
+
+    // Reassign second image's category via PATCH /api/history/:id
+    const secondId = genData.items[1].id;
+    const patchRes = await fetch(`${studioUrl}/api/history/${encodeURIComponent(secondId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category: "Hero Finals" }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchJson = await patchRes.json();
+    expect(patchJson.item.category).toBe("Hero Finals");
+    expect(patchJson.categories).toContain("Hero Finals");
+    expect(patchJson.categories).toContain("Product Shots");
+
+    // Download ZIP with custom macro template that collides if not deduplicated or reflects categories
+    const zipRes = await fetch(
+      `${studioUrl}/api/history/download?sessionId=sess_gamma&namingEnabled=1&namingTemplate=${encodeURIComponent(
+        "{YYYY}_{category}_{provider}"
+      )}`
+    );
+    expect(zipRes.status).toBe(200);
+    const zipText = new TextDecoder().decode(new Uint8Array(await zipRes.arrayBuffer()));
+    expect(zipText).toContain("2026_Hero-Finals_openai.png");
+    expect(zipText).toContain("2026_Product-Shots_openai.png");
+  });
+
+  test("Supports Google OAuth Bearer + project ID headers, server stats endpoint, and OpenAI org quota sync", async () => {
+    const beforeStats = await (await fetch(`${studioUrl}/api/stats`)).json();
+    capturedRequests.length = 0;
+    const oauthGenRes = await fetch(`${studioUrl}/api/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess_gamma",
+        model: "gemini-nano-banana-3",
+        prompt: "OAuth authenticated studio render",
+        settings: { count: 1 },
+        routing: {
+          mode: "custom",
+          customEndpoint: mockUrl,
+          geminiAuthType: "oauth",
+          geminiProjectId: "studio-gcp-proj-42",
+          token: "ya29.a0MockGoogleOAuthAccessToken",
+        },
+      }),
+    });
+    expect(oauthGenRes.status).toBe(200);
+    expect(capturedRequests[0].headers["authorization"]).toBe(
+      "Bearer ya29.a0MockGoogleOAuthAccessToken"
+    );
+    expect(capturedRequests[0].headers["x-goog-user-project"]).toBe("studio-gcp-proj-42");
+
+    // Verify GET /api/stats increments generationsSinceStart & imagesGeneratedSinceStart accurately
+    const statsRes = await fetch(`${studioUrl}/api/stats`);
+    expect(statsRes.status).toBe(200);
+    const statsJson = await statsRes.json();
+    expect(statsJson.generationsSinceStart).toBe(beforeStats.generationsSinceStart + 1);
+    expect(statsJson.imagesGeneratedSinceStart).toBe(beforeStats.imagesGeneratedSinceStart + 1);
+
+    // Verify POST /api/quota queries OpenAI /organization/usage/images & /organization/costs + Gemini OAuth /models
+    const quotaRes = await fetch(`${studioUrl}/api/quota`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        probeUpstream: true,
+        routing: {
+          mode: "custom",
+          customEndpoint: mockUrl,
+          geminiAuthType: "oauth",
+          geminiProjectId: "studio-gcp-proj-42",
+        },
+        tokens: {
+          openaiToken: "sk-proj-test",
+          openaiAdminToken: "sk-admin-test",
+          geminiToken: "ya29.a0MockGoogleOAuthAccessToken",
+        },
+      }),
+    });
+    expect(quotaRes.status).toBe(200);
+    const quotaJson = await quotaRes.json();
+    expect(quotaJson.upstream.openai.orgUsageVerified).toBe(true);
+    expect(quotaJson.upstream.openai.monthImagesUsed).toBe(14);
+    expect(quotaJson.upstream.openai.monthSpendUsd).toBe(18.75);
+    expect(quotaJson.upstream.openai.rateLimits.remainingRequests).toBe(487);
+    expect(quotaJson.upstream.gemini.authVerified).toBe(true);
+    expect(quotaJson.upstream.gemini.authMethod).toBe("oauth-bearer");
+  });
+
+  test("Calculates exact NovelAI V5 & V4.5 Anlas costs across Opus/Tablet tiers, Precise Ref, Vibes, Director Tools, and Upscale", () => {
+    // 1. Opus free normal-size (832x1216, 28 steps, n=1) -> 0 Anlas on both V5 & V4.5
+    const opusV5Normal = estimateNovelAiAnlas({
+      model: "nai-diffusion-5-full",
+      width: 832,
+      height: 1216,
+      steps: 28,
+      count: 1,
+      tier: 3,
+    });
+    expect(opusV5Normal.perImageAnlas).toBe(30);
+    expect(opusV5Normal.opusFreeFirstSample).toBe(true);
+    expect(opusV5Normal.totalAnlas).toBe(0);
+
+    // 2. V5 Large (1024x1536, 28 steps) -> 45 Anlas vs V4.5 Large -> 30 Anlas (exceeds 1,048,576 px Opus free window)
+    const opusV5Large = estimateNovelAiAnlas({
+      model: "nai-diffusion-5-full",
+      width: 1024,
+      height: 1536,
+      steps: 28,
+      count: 1,
+      tier: 3,
+    });
+    expect(opusV5Large.totalAnlas).toBe(45);
+
+    const opusV45Large = estimateNovelAiAnlas({
+      model: "nai-diffusion-4-5-full",
+      width: 1024,
+      height: 1536,
+      steps: 28,
+      count: 1,
+      tier: 3,
+    });
+    expect(opusV45Large.totalAnlas).toBe(30);
+
+    // 3. Precise Reference (+5 Anlas/ref/sample) is charged even on Opus free first sample
+    const opusV5With2Refs = estimateNovelAiAnlas({
+      model: "nai-diffusion-5-full",
+      width: 832,
+      height: 1216,
+      steps: 28,
+      count: 1,
+      tier: 3,
+      preciseRefCount: 2,
+    });
+    expect(opusV5With2Refs.totalAnlas).toBe(10);
+
+    // 4. V5 Medium (14-step) on non-Opus Tablet tier at 832x1216 = 15 Anlas
+    const tabletV5Med = estimateNovelAiAnlas({
+      model: "nai-diffusion-5-full-medium",
+      width: 832,
+      height: 1216,
+      steps: 14,
+      count: 1,
+      tier: 1,
+    });
+    expect(tabletV5Med.totalAnlas).toBe(15);
+
+    // 5. Director Remove BG = 65 Anlas even on Opus; 4x Upscale at 832x1216 = 1 Anlas
+    expect(opusV5Normal.directorBgRemovalAnlas).toBe(65);
+    expect(opusV5Normal.directorStdAnlas).toBe(0);
+    expect(opusV5Normal.upscale4xAnlas).toBe(1);
+
+    // 6. Quota Capacity Summary
+    const cap = computeNovelAiQuotaCapacity({
+      tier: 3,
+      subscriptionActive: true,
+      fixedAnlas: 9240,
+      purchasedAnlas: 320,
+      v5Usage: { percent: 96, isNegative: false, timeUntilNextPercent: 7888 },
+      currentEstimate: opusV5Large,
+    });
+    expect(cap.quotaPercentLeft).toBe(92.4);
+    expect(cap.totalAnlas).toBe(9560);
+    expect(cap.estimatedGenerationsAtCurrent).toBe("212 gens");
+    expect(cap.v5BatterySummary.percent).toBe(96);
+  });
+
+  test("Seals saved custom endpoint keys in AES-256-GCM server vault and routes NovelAI generate, Director Tools, Upscale, and Subscription sync without exposing raw keys", async () => {
+    const rawSecretKey = "pst-UltraSecretNovelAiVaultKey9988";
+
+    // 1. Save a NovelAI Custom Endpoint profile into the Option 1 Server Vault
+    const saveEpRes = await fetch(`${studioUrl}/api/endpoints`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Local NovelAI Bridge",
+        protocolFamily: "novelai",
+        baseUrl: mockUrl,
+        authScheme: "bearer",
+        apiKey: rawSecretKey,
+      }),
+    });
+    expect(saveEpRes.status).toBe(200);
+    const saveEpJson = await saveEpRes.json();
+    const ep = saveEpJson.endpoint;
+    expect(ep.id).toStartWith("ep_");
+    expect(ep.hasKey).toBe(true);
+    expect(ep.maskedKey).toBe("pst-••••9988");
+    // Raw key and ciphertext MUST NEVER appear in HTTP response JSON
+    expect(JSON.stringify(saveEpJson)).not.toContain(rawSecretKey);
+    expect(ep.sealedKey).toBeUndefined();
+
+    // Verify on-disk vault file is genuinely encrypted (no plaintext key on disk!)
+    const vaultDiskRaw = readFileSync(path.join(tempDataDir, "endpoints.vault.json"), "utf8");
+    expect(vaultDiskRaw).not.toContain(rawSecretKey);
+    expect(vaultDiskRaw).toContain("aes-256-gcm");
+
+    // 2. Generate with NovelAI V5 using ONLY savedEndpointId (zero token sent from browser!)
+    capturedRequests.length = 0;
+    const naiGenRes = await fetch(`${studioUrl}/api/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess_nai",
+        model: "nai-diffusion-5-full",
+        prompt: '1girl, clocktower atelier, "APERTURE V5"',
+        settings: {
+          aspectRatioEnabled: true,
+          aspectRatio: "2:3",
+          resolutionEnabled: true,
+          resolution: "Normal",
+          tools: ["transparent_bg", "auto_text_block", "quality_tags", "variety_plus"],
+          count: 1,
+        },
+        naiOptions: {
+          negativePrompt: "extra fingers",
+          ucPreset: 1,
+          steps: 28,
+          scale: 5.5,
+          useCoords: true,
+          characters: [{ prompt: "1girl, silver hair", uc: "hat", x: 0.35, y: 0.5 }],
+        },
+        routing: {
+          savedEndpointId: ep.id,
+          token: "",
+        },
+      }),
+    });
+    expect(naiGenRes.status).toBe(200);
+    const naiGenJson = await naiGenRes.json();
+    expect(naiGenJson.items.length).toBe(1);
+    expect(naiGenJson.items[0].provider).toBe("novelai");
+
+    const upReq = capturedRequests[0];
+    expect(upReq.pathname).toEndWith("/ai/generate-image");
+    expect(upReq.headers["authorization"]).toBe(`Bearer ${rawSecretKey}`);
+    expect(upReq.body.parameters.params_version).toBe(4);
+    expect(upReq.body.parameters.straight_alpha).toBe(true);
+    expect(upReq.body.parameters.tag_hint_transparent_background).toBe(true);
+    expect(upReq.body.parameters.skip_cfg_above_sigma).toBe(58);
+    expect(upReq.body.input).toContain("teXt: APERTURE V5");
+    expect(upReq.body.parameters.v4_prompt.caption.char_captions.length).toBe(1);
+    expect(upReq.body.parameters.v4_prompt.use_coords).toBe(true);
+
+    // 3. Run NovelAI Director Tool (/api/novelai/augment) & 4x Upscale (/api/novelai/upscale) using savedEndpointId
+    const sourceId = naiGenJson.items[0].id;
+    const augRes = await fetch(`${studioUrl}/api/novelai/augment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess_nai",
+        sourceItemId: sourceId,
+        tool: "emotion",
+        emotion: "smug",
+        defry: 2,
+        routing: { savedEndpointId: ep.id },
+      }),
+    });
+    expect(augRes.status).toBe(200);
+    const augJson = await augRes.json();
+    expect(augJson.items[0].prompt).toContain("[Director: emotion]");
+
+    const upRes = await fetch(`${studioUrl}/api/novelai/upscale`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess_nai",
+        sourceItemId: sourceId,
+        routing: { savedEndpointId: ep.id },
+      }),
+    });
+    expect(upRes.status).toBe(200);
+    const upJson = await upRes.json();
+    expect(upJson.items[0].prompt).toContain("[4x Upscale]");
+
+    // 4. Probe NovelAI /user/subscription quota via savedEndpointId
+    const quotaRes = await fetch(`${studioUrl}/api/quota`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        probeUpstream: true,
+        routing: { savedEndpointId: ep.id },
+        tokens: {},
+      }),
+    });
+    expect(quotaRes.status).toBe(200);
+    const quotaJson = await quotaRes.json();
+    expect(quotaJson.upstream.novelai.authVerified).toBe(true);
+    expect(quotaJson.upstream.novelai.tier).toBe(3);
+    expect(quotaJson.upstream.novelai.tierName).toBe("Opus");
+    expect(quotaJson.upstream.novelai.fixedAnlas).toBe(9240);
+    expect(quotaJson.upstream.novelai.purchasedAnlas).toBe(320);
+    expect(quotaJson.upstream.novelai.quotaPercentLeft).toBe(92.4);
+    expect(quotaJson.upstream.novelai.v5Usage.percent).toBe(96);
   });
 });
