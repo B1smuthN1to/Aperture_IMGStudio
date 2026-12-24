@@ -16,11 +16,26 @@ function normalizeGeminiBaseUrl(rawUrl) {
   return base;
 }
 
-function buildGeminiAuthHeaders(token, authScheme = "auto") {
-  if (authScheme === "bearer") {
-    return { Authorization: `Bearer ${token}` };
+function isGoogleOAuthToken(token, authScheme = "auto") {
+  if (authScheme === "bearer" || authScheme === "oauth") return true;
+  if (authScheme === "x-goog-api-key") {
+    // Still auto-promote Google OAuth access tokens (ya29.*) so users pasting gcloud/OAuth tokens in Direct Gemini work seamlessly
+    return typeof token === "string" && /^ya29\./.test(token.trim());
   }
-  return { "x-goog-api-key": token };
+  return typeof token === "string" && /^ya29\./.test(token.trim());
+}
+
+function buildGeminiAuthHeaders(token, authScheme = "auto", projectId = "") {
+  const headers = {};
+  if (isGoogleOAuthToken(token, authScheme)) {
+    headers["Authorization"] = `Bearer ${token}`;
+  } else {
+    headers["x-goog-api-key"] = token;
+  }
+  if (typeof projectId === "string" && projectId.trim()) {
+    headers["x-goog-user-project"] = projectId.trim();
+  }
+  return headers;
 }
 
 function stripDataUrlPrefix(dataUrl, fallbackMime = "image/png") {
@@ -78,6 +93,23 @@ function parseGeminiError(status, payload, rawText) {
   });
 }
 
+function extractGeminiRateHeaders(headers) {
+  if (!headers || typeof headers.get !== "function") return null;
+  const limit = headers.get("x-ratelimit-limit") || headers.get("x-ratelimit-limit-requests");
+  const remaining =
+    headers.get("x-ratelimit-remaining") || headers.get("x-ratelimit-remaining-requests");
+  const reset = headers.get("x-ratelimit-reset") || headers.get("x-ratelimit-reset-requests");
+  const retryAfter = headers.get("retry-after");
+  if (!limit && !remaining && !retryAfter) return null;
+  return {
+    limitRequests: limit !== null ? Number(limit) : null,
+    remainingRequests: remaining !== null ? Number(remaining) : null,
+    resetRequests: reset || null,
+    retryAfter: retryAfter || null,
+    capturedAt: new Date().toISOString(),
+  };
+}
+
 async function postGeminiJson(url, headers, body, timeoutMs = 300_000) {
   // Official Gemini docs specify 300s+ client timeout for 4K/8K & high thinking levels
   const controller = new AbortController();
@@ -92,6 +124,7 @@ async function postGeminiJson(url, headers, body, timeoutMs = 300_000) {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    const rateLimits = extractGeminiRateHeaders(res.headers);
     const rawText = await res.text();
     let payload = null;
     try {
@@ -101,6 +134,12 @@ async function postGeminiJson(url, headers, body, timeoutMs = 300_000) {
     }
     if (!res.ok) {
       throw parseGeminiError(res.status, payload, rawText);
+    }
+    if (payload && typeof payload === "object") {
+      Object.defineProperty(payload, "__rateLimits", {
+        value: rateLimits,
+        enumerable: false,
+      });
     }
     return payload;
   } catch (err) {
@@ -303,9 +342,16 @@ export async function generateWithGemini({
       ? normalizeGeminiBaseUrl(routing.customEndpoint)
       : "https://generativelanguage.googleapis.com/v1beta";
 
+  const effectiveScheme =
+    routing.mode === "custom"
+      ? routing.customAuthScheme || "auto"
+      : routing.geminiAuthType === "oauth"
+      ? "oauth"
+      : "x-goog-api-key";
   const authHeaders = buildGeminiAuthHeaders(
     token,
-    routing.mode === "custom" ? routing.customAuthScheme || "auto" : "x-goog-api-key"
+    effectiveScheme,
+    routing.geminiProjectId || ""
   );
 
   const transport = routing.geminiTransport === "interactions" ? "interactions" : "generateContent";
@@ -381,6 +427,7 @@ export async function generateWithGemini({
     const images = [];
     const warnings = [];
     let firstErr = null;
+    let latestRateLimits = null;
 
     for (const outcome of settled) {
       if (outcome.status === "rejected") {
@@ -388,6 +435,7 @@ export async function generateWithGemini({
         warnings.push(outcome.reason?.message || "A parallel Gemini Interactions call failed.");
         continue;
       }
+      if (outcome.value?.__rateLimits) latestRateLimits = outcome.value.__rateLimits;
       images.push(...parseInteractionsOutput(outcome.value));
     }
 
@@ -400,6 +448,10 @@ export async function generateWithGemini({
       warnings: images.length < effectiveCount ? warnings : [],
       resolvedUrl: endpointUrl,
       transport: "interactions",
+      telemetry: {
+        rateLimits: latestRateLimits,
+        usageTokens: null,
+      },
     };
   }
 
@@ -458,6 +510,8 @@ export async function generateWithGemini({
   const images = [];
   const warnings = [];
   let firstErr = null;
+  let latestRateLimits = null;
+  let totalUsageTokens = 0;
 
   for (const outcome of settled) {
     if (outcome.status === "rejected") {
@@ -465,6 +519,9 @@ export async function generateWithGemini({
       warnings.push(outcome.reason?.message || "A parallel Gemini generateContent call failed.");
       continue;
     }
+    if (outcome.value?.__rateLimits) latestRateLimits = outcome.value.__rateLimits;
+    const totalTok = Number(outcome.value?.usageMetadata?.totalTokenCount) || 0;
+    totalUsageTokens += totalTok;
     images.push(...parseGenerateContentOutput(outcome.value));
   }
 
@@ -477,5 +534,79 @@ export async function generateWithGemini({
     warnings: images.length < effectiveCount ? warnings : [],
     resolvedUrl: endpointUrl,
     transport: "generateContent",
+    telemetry: {
+      rateLimits: latestRateLimits,
+      usageTokens: totalUsageTokens || null,
+    },
   };
+}
+
+/**
+ * Probes Gemini API key or Google OAuth 2.0 Bearer credential against `GET {base}/models`,
+ * verifying active access, counting accessible generative/image models, and reading any
+ * `x-ratelimit-*` headers emitted by the surface.
+ */
+export async function probeGeminiQuota({
+  token = "",
+  projectId = "",
+  routing = {},
+} = {}) {
+  const baseUrl =
+    routing.mode === "custom" && routing.customEndpoint
+      ? normalizeGeminiBaseUrl(routing.customEndpoint)
+      : "https://generativelanguage.googleapis.com/v1beta";
+
+  const cleanToken = (token || "").trim();
+  const effectiveScheme =
+    routing.mode === "custom"
+      ? routing.customAuthScheme || "auto"
+      : routing.geminiAuthType === "oauth"
+      ? "oauth"
+      : "x-goog-api-key";
+  const oauthMode = isGoogleOAuthToken(cleanToken, effectiveScheme);
+
+  const result = {
+    provider: "gemini",
+    connected: false,
+    authVerified: false,
+    authMethod: oauthMode ? "oauth-bearer" : "api-key",
+    availableModelsCount: null,
+    rateLimits: null,
+    quotaNote: null,
+    checkedAt: new Date().toISOString(),
+  };
+
+  if (!cleanToken) {
+    result.quotaNote =
+      "No Gemini API key or Google OAuth token supplied. Claim monthly Google AI Pro ($10) / Ultra ($40–$100) credits in Google AI Studio and enter your key or OAuth token.";
+    return result;
+  }
+
+  try {
+    const headers = buildGeminiAuthHeaders(cleanToken, effectiveScheme, projectId);
+    const res = await fetch(`${baseUrl}/models`, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(12_000),
+    });
+    result.rateLimits = extractGeminiRateHeaders(res.headers);
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      const models = Array.isArray(json?.models) ? json.models : [];
+      result.connected = true;
+      result.authVerified = true;
+      result.availableModelsCount = models.length;
+      result.quotaNote =
+        "Gemini API does not expose Cloud Billing dollar balances via REST; tracking Studio cycle usage + live rate-limit headers.";
+    } else if (res.status === 429) {
+      result.connected = true;
+      result.quotaNote = "Gemini endpoint is currently rate-limited or out of quota (HTTP 429).";
+    } else {
+      result.quotaNote = `Gemini credential check returned HTTP ${res.status}.`;
+    }
+  } catch (err) {
+    result.quotaNote = `Unable to reach ${baseUrl}/models (${err?.message || "network error"}).`;
+  }
+
+  return result;
 }

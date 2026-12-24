@@ -42,23 +42,31 @@ export function createHistoryStore(dataDir) {
       mime_type TEXT NOT NULL,
       filename TEXT NOT NULL,
       endpoint_mode TEXT NOT NULL,
-      transport TEXT NOT NULL
+      transport TEXT NOT NULL,
+      category TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_images_created_at ON generated_images(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_images_session_id ON generated_images(session_id);
   `);
+
+  // Seamless migration for pre-existing SQLite databases created before `category`
+  const existingCols = db.prepare("PRAGMA table_info(generated_images)").all();
+  if (!existingCols.some((c) => c.name === "category")) {
+    db.exec("ALTER TABLE generated_images ADD COLUMN category TEXT;");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS idx_images_category ON generated_images(category);");
 
   const insertStmt = db.prepare(`
     INSERT INTO generated_images (
       id, batch_id, session_id, created_at, provider, model, prompt,
       revised_prompt, notes_text, grounding_html, grounding_links_json,
       aspect_ratio, resolution, dimensions, thinking_level, tools_json,
-      reference_count, mime_type, filename, endpoint_mode, transport
+      reference_count, mime_type, filename, endpoint_mode, transport, category
     ) VALUES (
       $id, $batchId, $sessionId, $createdAt, $provider, $model, $prompt,
       $revisedPrompt, $notesText, $groundingHtml, $groundingLinksJson,
       $aspectRatio, $resolution, $dimensions, $thinkingLevel, $toolsJson,
-      $referenceCount, $mimeType, $filename, $endpointMode, $transport
+      $referenceCount, $mimeType, $filename, $endpointMode, $transport, $category
     )
   `);
 
@@ -84,6 +92,29 @@ export function createHistoryStore(dataDir) {
 
   const clearAllStmt = db.prepare(`
     DELETE FROM generated_images
+  `);
+
+  const updateCategoryStmt = db.prepare(`
+    UPDATE generated_images SET category = $category WHERE id = $id
+  `);
+
+  const listCategoriesStmt = db.prepare(`
+    SELECT DISTINCT category FROM generated_images
+    WHERE category IS NOT NULL AND TRIM(category) != ''
+    ORDER BY category COLLATE NOCASE ASC
+  `);
+
+  const usageSinceStmt = db.prepare(`
+    SELECT provider, COUNT(*) AS images, COUNT(DISTINCT batch_id) AS requests
+    FROM generated_images
+    WHERE created_at >= $sinceIso
+    GROUP BY provider
+  `);
+
+  const usageTotalByProviderStmt = db.prepare(`
+    SELECT provider, COUNT(*) AS images, COUNT(DISTINCT batch_id) AS requests
+    FROM generated_images
+    GROUP BY provider
   `);
 
   function rowToItem(row) {
@@ -123,6 +154,7 @@ export function createHistoryStore(dataDir) {
       imageUrl: `/api/images/${encodeURIComponent(row.filename)}`,
       endpointMode: row.endpoint_mode,
       transport: row.transport,
+      category: row.category || null,
     };
   }
 
@@ -226,6 +258,7 @@ export function createHistoryStore(dataDir) {
     base64Data,
     endpointMode,
     transport,
+    category = null,
   }) {
     const bytes = Buffer.from(base64Data, "base64");
     const declaredMime = (mimeType || "image/png").split(";")[0].trim().toLowerCase();
@@ -261,26 +294,79 @@ export function createHistoryStore(dataDir) {
       $filename: filename,
       $endpointMode: endpointMode,
       $transport: transport,
+      $category: typeof category === "string" && category.trim() ? category.trim().slice(0, 64) : null,
     });
-
     return rowToItem(getByIdStmt.get({ $id: id }));
   }
 
-  function listHistory({ sessionId = null, q = null } = {}) {
+  function listHistory({ sessionId = null, q = null, category = null } = {}) {
     const rows = sessionId
       ? listBySessionStmt.all({ $sessionId: sessionId })
       : listAllStmt.all();
     let items = rows.map(rowToItem);
+    if (category && category.trim()) {
+      const targetCat = category.trim().toLowerCase();
+      items = items.filter((it) => (it.category || "").toLowerCase() === targetCat);
+    }
     if (q && q.trim()) {
       const needle = q.trim().toLowerCase();
       items = items.filter(
         (it) =>
           it.prompt.toLowerCase().includes(needle) ||
           it.model.toLowerCase().includes(needle) ||
+          (it.category && it.category.toLowerCase().includes(needle)) ||
           (it.revisedPrompt && it.revisedPrompt.toLowerCase().includes(needle))
       );
     }
     return items;
+  }
+
+  function updateImageCategory(id, rawCategory) {
+    const existing = getByIdStmt.get({ $id: id });
+    if (!existing) return null;
+    const normalized =
+      typeof rawCategory === "string" && rawCategory.trim()
+        ? rawCategory.trim().slice(0, 64)
+        : null;
+    updateCategoryStmt.run({ $id: id, $category: normalized });
+    return rowToItem(getByIdStmt.get({ $id: id }));
+  }
+
+  function listCategories() {
+    return listCategoriesStmt
+      .all()
+      .map((r) => r.category)
+      .filter(Boolean);
+  }
+
+  function getUsageSummary(now = new Date()) {
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const mapRows = (rows) => {
+      const summary = {
+        openai: { images: 0, requests: 0 },
+        gemini: { images: 0, requests: 0 },
+        novelai: { images: 0, requests: 0 },
+      };
+      for (const r of rows) {
+        if (r.provider === "openai" || r.provider === "gemini" || r.provider === "novelai") {
+          summary[r.provider] = {
+            images: Number(r.images) || 0,
+            requests: Number(r.requests) || 0,
+          };
+        }
+      }
+      return summary;
+    };
+
+    return {
+      dayStartIso: startOfDay.toISOString(),
+      monthStartIso: startOfMonth.toISOString(),
+      today: mapRows(usageSinceStmt.all({ $sinceIso: startOfDay.toISOString() })),
+      currentMonth: mapRows(usageSinceStmt.all({ $sinceIso: startOfMonth.toISOString() })),
+      allTime: mapRows(usageTotalByProviderStmt.all()),
+    };
   }
 
   function getImageFilePath(filename) {
@@ -328,13 +414,22 @@ export function createHistoryStore(dataDir) {
     return countStmt.get()?.count || 0;
   }
 
+  function getHistoryItem(id) {
+    if (!id) return null;
+    return rowToItem(getByIdStmt.get({ $id: id }));
+  }
+
   function close() {
     db.close();
   }
 
   return {
     saveGeneratedImage,
+    getHistoryItem,
     listHistory,
+    updateImageCategory,
+    listCategories,
+    getUsageSummary,
     getImageFilePath,
     readImageBytes,
     deleteHistoryItem,

@@ -114,6 +114,57 @@ export async function fetchHealth() {
   return requestJson("/api/health", { method: "GET" });
 }
 
+export async function fetchStats() {
+  return requestJson("/api/stats", { method: "GET" });
+}
+
+export async function probeQuota(payload = {}) {
+  return requestJson("/api/quota", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchSavedEndpoints() {
+  return requestJson("/api/endpoints", { method: "GET" });
+}
+
+export async function saveVaultEndpoint(payload = {}) {
+  const id = typeof payload.id === "string" ? payload.id.trim() : "";
+  const url = id ? `/api/endpoints/${encodeURIComponent(id)}` : "/api/endpoints";
+  return requestJson(url, {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteVaultEndpoint(id) {
+  if (!id) {
+    throw new ApiError({
+      code: "validation_error",
+      message: "Missing saved endpoint ID.",
+      status: 400,
+    });
+  }
+  return requestJson(`/api/endpoints/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function runNovelAiDirectorTool(payload = {}) {
+  return requestJson("/api/novelai/augment", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function runNovelAiUpscale(payload = {}) {
+  return requestJson("/api/novelai/upscale", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchModels() {
   return requestJson("/api/models", { method: "GET" });
 }
@@ -155,6 +206,20 @@ export async function deleteHistoryItem(id) {
   });
 }
 
+export async function updateHistoryItemCategory(id, category) {
+  if (!id) {
+    throw new ApiError({
+      code: "validation_error",
+      message: "Missing history item ID.",
+      status: 400,
+    });
+  }
+  return requestJson(`/api/history/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ category: category || null }),
+  });
+}
+
 function extractFilenameFromDisposition(disposition, fallbackName) {
   if (!disposition) return fallbackName;
   const utf8Match = disposition.match(/filename\*=UTF-8''([^;\s]+)/i);
@@ -176,7 +241,10 @@ function extractFilenameFromDisposition(disposition, fallbackName) {
  * Fetches and triggers browser download of `/api/history/download?sessionId=...`
  * without navigating away on 404/500 JSON errors.
  */
-export async function triggerSessionZipDownload(sessionId) {
+export async function triggerSessionZipDownload(
+  sessionId,
+  { namingEnabled = false, namingTemplate = "" } = {}
+) {
   if (!sessionId) {
     throw new ApiError({
       code: "empty_session",
@@ -185,7 +253,14 @@ export async function triggerSessionZipDownload(sessionId) {
     });
   }
 
-  const url = `/api/history/download?sessionId=${encodeURIComponent(sessionId)}`;
+  const params = new URLSearchParams({ sessionId });
+  if (namingEnabled) {
+    params.set("namingEnabled", "1");
+    if (namingTemplate) {
+      params.set("namingTemplate", namingTemplate);
+    }
+  }
+  const url = `/api/history/download?${params.toString()}`;
   let response;
   try {
     response = await fetch(url, {

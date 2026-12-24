@@ -29,6 +29,17 @@ export const PROVIDERS = {
     ],
     defaultTransport: "images",
   },
+  novelai: {
+    id: "novelai",
+    name: "NovelAI",
+    badge: "Diffusion V5",
+    defaultBaseUrl: "https://image.novelai.net",
+    authHeader: "Authorization",
+    transports: [
+      { id: "generate-image", label: "Image API (/ai/generate-image)" },
+    ],
+    defaultTransport: "generate-image",
+  },
 };
 
 export const GEMINI_EXTENDED_RATIOS = [
@@ -73,6 +84,8 @@ export const OPENAI_FLEX_RATIOS = [
   "3:1",
   "1:3",
 ];
+
+export const NOVELAI_RATIOS = ["2:3", "3:2", "1:1", "9:16", "16:9", "12:5"];
 
 export const MODELS = [
   // ─── GOOGLE GEMINI (NANO BANANA FAMILY) ───────────────────────────────
@@ -564,6 +577,242 @@ export const MODELS = [
     qualities: ["standard", "hd"],
     outputFormats: ["png"],
   },
+
+  // ─── NOVELAI (DIFFUSION V5 & V4.5 FAMILY) ─────────────────────────────
+  {
+    id: "nai-diffusion-5-full",
+    provider: "novelai",
+    naiVersion: "v5",
+    name: "NovelAI Diffusion V5 Full",
+    tier: "V5 Flagship",
+    description:
+      "Flagship 32-channel VAE anime & illustration model: up to 22 positioned characters, full comic pages, Outfit/Character/Style Precise Reference, Vibe Transfer, 6 languages, auto 'teXt:' blocks, and native RGBA transparency (1.5× Anlas).",
+    aspectRatios: NOVELAI_RATIOS,
+    defaultAspectRatio: "2:3",
+    resolutions: [
+      { id: "Small", label: "Small", hint: "512×768 / 640×640 · Opus Free" },
+      { id: "Normal", label: "Normal", hint: "832×1216 / 1024×1024 · Opus Free (≤28 st)" },
+      { id: "Large", label: "Large", hint: "1024×1536 / 1472×1472 · 45 Anlas @ 28 st" },
+      { id: "Wallpaper", label: "Wallpaper", hint: "1088×1920 / 1920×1088 · High-res" },
+    ],
+    defaultResolution: "Normal",
+    thinking: {
+      supported: false,
+      levels: [],
+      defaultLevel: null,
+    },
+    tools: [
+      {
+        id: "transparent_bg",
+        label: "Native Straight RGBA",
+        description: "V5 32-ch VAE native transparent background (0 extra Anlas).",
+      },
+      {
+        id: "quality_tags",
+        label: "Quality Tags",
+        description: "Appends official V5 quality tags & sends tag_hint_qt=1.",
+      },
+      {
+        id: "variety_plus",
+        label: "Variety+ (σ=58)",
+        description: "Enables skip_cfg_above_sigma=58 for broader composition diversity.",
+      },
+      {
+        id: "auto_text_block",
+        label: 'Auto "teXt:" Quotes',
+        description: "Promotes quoted strings in prompt into V5 trailing teXt: blocks (up to 750 chars).",
+      },
+    ],
+    maxImages: 4,
+    nativeBatch: true,
+    batchNote: "Opus free discount applies to 1st sample when ≤1,048,576 px & ≤28 steps",
+    maxReferenceImages: 16,
+    maxCharacters: 22,
+    supportsOutfitRef: true,
+    supportsFidelitySlider: false,
+    supportsInpaintWithPreciseRef: false,
+    outputFormats: ["png"],
+  },
+  {
+    id: "nai-diffusion-5-full-medium",
+    provider: "novelai",
+    naiVersion: "v5-medium",
+    name: "NovelAI Diffusion V5 Medium (14-Step)",
+    tier: "V5 Fast",
+    description:
+      "Medium-effort 14-step V5 Full variant (~15 Anlas at Normal 832×1216 before Opus free allowance) retaining 32-ch VAE, 22 characters, Outfit Reference, and native RGBA.",
+    aspectRatios: NOVELAI_RATIOS,
+    defaultAspectRatio: "2:3",
+    resolutions: [
+      { id: "Small", label: "Small", hint: "512×768 / 640×640 · Opus Free" },
+      { id: "Normal", label: "Normal", hint: "832×1216 / 1024×1024 · Opus Free" },
+      { id: "Large", label: "Large", hint: "1024×1536 / 1472×1472 · Reduced Medium cost" },
+      { id: "Wallpaper", label: "Wallpaper", hint: "1088×1920 / 1920×1088" },
+    ],
+    defaultResolution: "Normal",
+    thinking: { supported: false, levels: [], defaultLevel: null },
+    tools: [
+      {
+        id: "transparent_bg",
+        label: "Native Straight RGBA",
+        description: "V5 native RGBA transparent background.",
+      },
+      {
+        id: "quality_tags",
+        label: "Quality Tags",
+        description: "Appends V5 quality tags & tag_hint_qt=1.",
+      },
+      {
+        id: "variety_plus",
+        label: "Variety+ (σ=58)",
+        description: "Enables skip_cfg_above_sigma=58.",
+      },
+      {
+        id: "auto_text_block",
+        label: 'Auto "teXt:" Quotes',
+        description: "Promotes quoted phrases into V5 teXt: blocks.",
+      },
+    ],
+    maxImages: 4,
+    nativeBatch: true,
+    batchNote: "Fixed 14-step Medium Effort schedule",
+    maxReferenceImages: 16,
+    maxCharacters: 22,
+    supportsOutfitRef: true,
+    supportsFidelitySlider: false,
+    supportsInpaintWithPreciseRef: false,
+    outputFormats: ["png"],
+  },
+  {
+    id: "nai-diffusion-5-curated",
+    provider: "novelai",
+    naiVersion: "v5",
+    name: "NovelAI Diffusion V5 Curated",
+    tier: "V5 Safe/Clean",
+    description:
+      "Curated clean dataset build of V5 with 32-channel VAE, 22-character positioning, Outfit/Character/Style Precise Reference, Vibe Transfer, and native RGBA.",
+    aspectRatios: NOVELAI_RATIOS,
+    defaultAspectRatio: "2:3",
+    resolutions: [
+      { id: "Small", label: "Small", hint: "512×768 / 640×640" },
+      { id: "Normal", label: "Normal", hint: "832×1216 / 1024×1024 · Opus Free" },
+      { id: "Large", label: "Large", hint: "1024×1536 / 1472×1472" },
+      { id: "Wallpaper", label: "Wallpaper", hint: "1088×1920 / 1920×1088" },
+    ],
+    defaultResolution: "Normal",
+    thinking: { supported: false, levels: [], defaultLevel: null },
+    tools: [
+      {
+        id: "transparent_bg",
+        label: "Native Straight RGBA",
+        description: "V5 native RGBA transparent background.",
+      },
+      {
+        id: "quality_tags",
+        label: "Quality Tags",
+        description: "Appends V5 quality tags.",
+      },
+      {
+        id: "variety_plus",
+        label: "Variety+ (σ=58)",
+        description: "Enables skip_cfg_above_sigma=58.",
+      },
+      {
+        id: "auto_text_block",
+        label: 'Auto "teXt:" Quotes',
+        description: "Promotes quoted text into teXt: blocks.",
+      },
+    ],
+    maxImages: 4,
+    nativeBatch: true,
+    batchNote: "1.5× V5 Anlas multiplier",
+    maxReferenceImages: 16,
+    maxCharacters: 22,
+    supportsOutfitRef: true,
+    supportsFidelitySlider: false,
+    supportsInpaintWithPreciseRef: false,
+    outputFormats: ["png"],
+  },
+  {
+    id: "nai-diffusion-4-5-full",
+    provider: "novelai",
+    naiVersion: "v4.5",
+    name: "NovelAI Diffusion V4.5 Full",
+    tier: "V4.5 Unlimited Opus",
+    description:
+      "V4.5 Full model (1.0× Anlas multiplier, no weekly Opus battery cap): supports up to 6 positioned characters, Character/Style Precise Reference with Fidelity slider + Inpainting compatibility, and Vibe Transfer.",
+    aspectRatios: NOVELAI_RATIOS,
+    defaultAspectRatio: "2:3",
+    resolutions: [
+      { id: "Small", label: "Small", hint: "512×768 / 640×640 · Opus Free" },
+      { id: "Normal", label: "Normal", hint: "832×1216 / 1024×1024 · Unlimited Opus Free" },
+      { id: "Large", label: "Large", hint: "1024×1536 / 1472×1472 · 30 Anlas @ 28 st" },
+      { id: "Wallpaper", label: "Wallpaper", hint: "1088×1920 / 1920×1088" },
+    ],
+    defaultResolution: "Normal",
+    thinking: { supported: false, levels: [], defaultLevel: null },
+    tools: [
+      {
+        id: "quality_tags",
+        label: "Quality Tags",
+        description: "Appends V4.5 quality tags (masterpiece, best quality).",
+      },
+      {
+        id: "variety_plus",
+        label: "Variety+ (σ=58)",
+        description: "Enables skip_cfg_above_sigma=58.",
+      },
+    ],
+    maxImages: 4,
+    nativeBatch: true,
+    batchNote: "1.0× Anlas multiplier; unlimited Opus free normal gens without battery drain",
+    maxReferenceImages: 16,
+    maxCharacters: 6,
+    supportsOutfitRef: false,
+    supportsFidelitySlider: true,
+    supportsInpaintWithPreciseRef: true,
+    outputFormats: ["png"],
+  },
+  {
+    id: "nai-diffusion-4-5-curated",
+    provider: "novelai",
+    naiVersion: "v4.5",
+    name: "NovelAI Diffusion V4.5 Curated",
+    tier: "V4.5 Clean",
+    description:
+      "Curated V4.5 dataset model (1.0× Anlas): 6-character coordinates, Precise Reference with Strength + Fidelity sliders, and Vibe Transfer.",
+    aspectRatios: NOVELAI_RATIOS,
+    defaultAspectRatio: "2:3",
+    resolutions: [
+      { id: "Small", label: "Small", hint: "512×768 / 640×640" },
+      { id: "Normal", label: "Normal", hint: "832×1216 / 1024×1024 · Unlimited Opus Free" },
+      { id: "Large", label: "Large", hint: "1024×1536 / 1472×1472" },
+      { id: "Wallpaper", label: "Wallpaper", hint: "1088×1920 / 1920×1088" },
+    ],
+    defaultResolution: "Normal",
+    thinking: { supported: false, levels: [], defaultLevel: null },
+    tools: [
+      {
+        id: "quality_tags",
+        label: "Quality Tags",
+        description: "Appends V4.5 quality tags.",
+      },
+      {
+        id: "variety_plus",
+        label: "Variety+ (σ=58)",
+        description: "Enables skip_cfg_above_sigma=58.",
+      },
+    ],
+    maxImages: 4,
+    nativeBatch: true,
+    batchNote: "1.0× Anlas multiplier",
+    maxReferenceImages: 16,
+    maxCharacters: 6,
+    supportsOutfitRef: false,
+    supportsFidelitySlider: true,
+    supportsInpaintWithPreciseRef: true,
+    outputFormats: ["png"],
+  },
 ];
 
 export function getModelCapabilities(modelId) {
@@ -674,4 +923,47 @@ export function resolveOpenAiSizeAndQuality(modelCap, aspectRatio, resolution) {
     size: `${w16}x${h16}`,
     quality: resolution ? tier.quality : "auto",
   };
+}
+
+/**
+ * Resolves exact 64px-aligned NovelAI `width` and `height` from normalized
+ * `(aspectRatio, resolution)` tiers matching official NovelAI canvas presets.
+ */
+export function resolveNovelAiDimensions(aspectRatio = "2:3", resolution = "Normal") {
+  const table = {
+    Small: {
+      "2:3": { width: 512, height: 768 },
+      "3:2": { width: 768, height: 512 },
+      "1:1": { width: 640, height: 640 },
+      "9:16": { width: 512, height: 896 },
+      "16:9": { width: 896, height: 512 },
+      "12:5": { width: 1024, height: 448 },
+    },
+    Normal: {
+      "2:3": { width: 832, height: 1216 },
+      "3:2": { width: 1216, height: 832 },
+      "1:1": { width: 1024, height: 1024 },
+      "9:16": { width: 704, height: 1408 },
+      "16:9": { width: 1408, height: 704 },
+      "12:5": { width: 1536, height: 640 },
+    },
+    Large: {
+      "2:3": { width: 1024, height: 1536 },
+      "3:2": { width: 1536, height: 1024 },
+      "1:1": { width: 1472, height: 1472 },
+      "9:16": { width: 960, height: 1664 },
+      "16:9": { width: 1664, height: 960 },
+      "12:5": { width: 1792, height: 768 },
+    },
+    Wallpaper: {
+      "2:3": { width: 1152, height: 1728 },
+      "3:2": { width: 1728, height: 1152 },
+      "1:1": { width: 1536, height: 1536 },
+      "9:16": { width: 1088, height: 1920 },
+      "16:9": { width: 1920, height: 1088 },
+      "12:5": { width: 1920, height: 832 },
+    },
+  };
+  const tierGroup = table[resolution] || table.Normal;
+  return tierGroup[aspectRatio] || tierGroup["2:3"] || { width: 832, height: 1216 };
 }
