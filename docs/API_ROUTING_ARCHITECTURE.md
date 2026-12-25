@@ -1,5 +1,7 @@
 # OpenAI & Google Gemini Image Generation API Review & Backend Routing Architecture
 
+> **Scope note:** This architecture guide covers the initial **Google Gemini** and **OpenAI** transports. **NovelAI** V5/V4.5 support (added in v1.1) lives in `server/providers/novelai.js`, `server/unzip.js`, and `shared/anlas.js`.
+
 ## 1. Executive Summary of Upstream APIs (Late-2026 Specifications)
 
 OpenAI and Google Gemini expose fundamentally different HTTP transports, authentication headers, multimodal payload layouts, resolution parametrization, reasoning/planning controls, and tool integrations. A unified frontend cannot safely or reliably call both directly from the browser due to CORS restrictions on custom proxies, divergent authentication headers, 5 MB `localStorage` limits vs multi-megabyte base64 PNGs, and schema translation rules.
@@ -21,7 +23,7 @@ OpenAI and Google Gemini expose fundamentally different HTTP transports, authent
 | `gemini-3-pro-image` | Nano Banana Pro | 10 standard ratios (`1:1`..`21:9`) | `1K`, `2K`, `4K` | `low`, `high` *(reasoning always active)* | `google_search` (`web_search`) | 14 (5 high-fidelity) | 1 native *(fan-out 1–4)* |
 | `gemini-2.5-flash-image` | Nano Banana (Legacy) | 10 standard ratios (`1:1`..`21:9`) | Fixed `1K` (~1024px eq.) | Unsupported | None | 3 | 1 native *(fan-out 1–4)* |
 
-### 2.2 Gemini Transports & Innerworkings
+### 2.2 Gemini Transports & Inner workings
 Google supports two REST transports under `https://generativelanguage.googleapis.com/v1beta` authenticated via `x-goog-api-key: <TOKEN>`:
 
 1. **Stateless `generateContent` Transport** (`POST /v1beta/models/{model}:generateContent`):
@@ -56,8 +58,8 @@ Google supports two REST transports under `https://generativelanguage.googleapis
 | `gpt-image-2.6-flare` | Fast Flagship | Flexible 16px multiples up to `3840x2160` (4K) | `auto`, `low`, `medium`, `high`, `xhigh`, `max` | `complexity`: `low`, `medium`, `high` | `background: "transparent"`, `output_format: "svg"` / `"gif"`, `web_search` via `/v1/responses` | 16 | `1..10` |
 | `gpt-image-2.5-sunburst` | Precision 2.5 | Flexible 16px multiples (`>2560x1440` experimental, max `3840x2160`) | `auto`, `low`, `medium`, `high`, `xhigh`, `max` | `complexity`: `low`, `medium`, `high` | `background: "transparent"`, `web_search` via `/v1/responses` | 16 | `1..10` |
 | `gpt-image-2.5-flare` | Fast 2.5 | Flexible 16px multiples up to `3840x2160` | `auto`, `low`, `medium`, `high`, `xhigh`, `max` | `complexity`: `low`, `medium`, `high` | `background: "transparent"`, `web_search` via `/v1/responses` | 16 | `1..10` |
-| `gpt-image-1.5` | Fixed-Size GPT | `auto`, `1024x1024`, `1536x1024`, `1024x1536` | `auto`, `low`, `medium`, `high` | Unsupported | `background: "transparent"` | 16 | `1..10` |
-| `dall-e-3` | Legacy Text-Only | `1024x1024`, `1792x1024`, `1024x1792` | `standard`, `hd` | Unsupported | None (`response_format: "b64_json"` required) | 0 | `1` |
+| `gpt-image-1.5` *(legacy, gateway-specific)* | Retired / Legacy | `auto`, `1024x1024`, `1536x1024`, `1024x1536` | `auto`, `low`, `medium`, `high` | Unsupported | `background: "transparent"` | 16 | `1..10` |
+| `dall-e-3` *(legacy, gateway-specific)* | Retired / Legacy | `1024x1024`, `1792x1024`, `1024x1792` | `standard`, `hd` | Unsupported | None (`response_format: "b64_json"` required) | 0 | `1` |
 
 ### 3.2 OpenAI Endpoint Routing Rules
 Authenticated via `Authorization: Bearer <TOKEN>` against `https://api.openai.com/v1`:

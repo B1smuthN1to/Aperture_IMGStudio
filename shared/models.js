@@ -517,10 +517,10 @@ export const MODELS = [
   {
     id: "gpt-image-1.5",
     provider: "openai",
-    name: "GPT-Image 1.5",
-    tier: "Standard Fixed-Size",
+    name: "GPT-Image 1.5 (Legacy, Gateway-Specific)",
+    tier: "Legacy / Retired",
     description:
-      "Fixed-dimension GPT Image model (1024×1024, 1536×1024, 1024×1536) with low/medium/high quality tiers and up to 16 reference images.",
+      "Legacy, gateway-specific model (retired from OpenAI's direct API on Dec 1, 2026). Fixed dimensions (1024×1024, 1536×1024, 1024×1536) with low/medium/high quality tiers and up to 16 reference images.",
     aspectRatios: ["1:1", "3:2", "2:3"],
     defaultAspectRatio: "1:1",
     resolutions: [
@@ -552,10 +552,10 @@ export const MODELS = [
   {
     id: "dall-e-3",
     provider: "openai",
-    name: "DALL·E 3 (Legacy)",
-    tier: "Legacy Single",
+    name: "DALL·E 3 (Legacy, Gateway-Specific)",
+    tier: "Legacy / Retired",
     description:
-      "Legacy text-to-image only model. Supports n=1 image per request, 3 fixed sizes (1024×1024, 1792×1024, 1024×1792), standard/hd quality, no reference image edits or tools.",
+      "Legacy, gateway-specific text-to-image model (retired from OpenAI's direct API). Supports n=1 image per request, 3 fixed sizes (1024×1024, 1792×1024, 1024×1792), standard/hd quality, no reference image edits or tools.",
     aspectRatios: ["1:1", "16:9", "9:16"],
     defaultAspectRatio: "1:1",
     resolutions: [

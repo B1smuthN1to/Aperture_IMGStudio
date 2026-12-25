@@ -1,5 +1,7 @@
 # Aperture / AI Image Studio — UI & UX Design Specification
 
+> **Scope note:** This specification documents the initial **Google Gemini** and **OpenAI** darkroom layout. **NovelAI** V5/V4.5 controls, the three selectable layout themes, and the server-side AES-256-GCM endpoint vault were added in v1.1.
+
 ## 1. Design Philosophy & Visual Language
 
 **Aperture** is designed as a **precision optical darkroom and imaging atelier** rather than a generic chatbot wrapper. Every visual and interactive choice serves accurate color evaluation, rapid multi-model parameter control, and truthful API feedback across **Google Gemini (Nano Banana family)** and **OpenAI (GPT-Image & DALL·E family)**.
@@ -170,8 +172,8 @@ Every capability control dynamically reconfigures from `getModelCapabilities(mod
 | **OpenAI** | `gpt-image-2.6-flare` | `Fast Flagship` | 10 Flex | `1K`, `2K`, `4K` (def `1K`) | `complexity`: `low`, `medium`*, `high` | `web_search`†, `transparent_bg`, `svg_vector`‡ | `10` (native) | `16` |
 | **OpenAI** | `gpt-image-2.5-sunburst` | `Precision 2.5` | 10 Flex | `1K`, `2K`, `4K` (def `1K`) | `complexity`: `low`, `medium`, `high`* | `web_search`†, `transparent_bg` | `10` (native) | `16` |
 | **OpenAI** | `gpt-image-2.5-flare` | `Fast 2.5` | 10 Flex | `1K`, `2K`, `4K` (def `1K`) | `complexity`: `low`, `medium`*, `high` | `web_search`†, `transparent_bg` | `10` (native) | `16` |
-| **OpenAI** | `gpt-image-1.5` | `Standard Fixed-Size` | 3 Fixed (`1:1`, `3:2`, `2:3`) | `low`, `medium`, `high`* | Unsupported (`false`) | `transparent_bg` | `10` (native) | `16` |
-| **OpenAI** | `dall-e-3` | `Legacy Single` | 3 Fixed (`1:1`, `16:9`, `9:16`) | `standard`, `hd`* | Unsupported (`false`) | None (`[]`) | `1` (fixed) | `0` |
+| **OpenAI** | `gpt-image-1.5` *(legacy, gateway-specific)* | `Legacy / Retired` | 3 Fixed (`1:1`, `3:2`, `2:3`) | `low`, `medium`, `high`* | Unsupported (`false`) | `transparent_bg` | `10` (native) | `16` |
+| **OpenAI** | `dall-e-3` *(legacy, gateway-specific)* | `Legacy / Retired` | 3 Fixed (`1:1`, `16:9`, `9:16`) | `standard`, `hd`* | Unsupported (`false`) | None (`[]`) | `1` (fixed) | `0` |
 
 *\* Default thinking/complexity or quality tier. † `requiresResponsesApi: true` (routes via `/v1/responses`, clamps `count = 1`). ‡ `forcesSingleImage: true` (sets `output_format="svg"`, clamps `count = 1`).*
 
