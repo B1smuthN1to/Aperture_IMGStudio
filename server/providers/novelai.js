@@ -11,6 +11,12 @@
 import { createHash } from "node:crypto";
 import { resolveNovelAiDimensions } from "../../shared/models.js";
 import { NAI_TIERS, computeNovelAiQuotaCapacity } from "../../shared/anlas.js";
+import {
+  getNovelAiUcPresetString,
+  getNovelAiQualityTags,
+  sanitizeNovelAiCoordinate,
+  appendTagsBeforeTextBlock,
+} from "../../shared/novelai-presets.js";
 import { extractImagesFromNovelAiBinary } from "../unzip.js";
 import { ProviderApiError } from "./openai.js";
 
@@ -53,9 +59,10 @@ function stripBase64Prefix(dataUrl) {
 /**
  * Promotes quoted phrases ("...", 「...」, 『...』, “...”) into a V5 trailing `teXt:` block
  * when the user hasn't manually authored a `Text:` / `teXt:` block.
+ * MUST run LAST (after Quality Tags & Transparent BG) so trailing tags never render as text.
  */
-function applyV5AutoTextPromotion(rawPrompt) {
-  if (/\bteXt:/i.test(rawPrompt)) return rawPrompt;
+export function applyV5AutoTextPromotion(rawPrompt) {
+  if (/\bte?xt:/i.test(rawPrompt)) return rawPrompt;
   const matches = [];
   const quoteRegex = /"([^"\n]{1,750})"|“([^”\n]{1,750})”|「([^」\n]{1,750})」|『([^』\n]{1,750})』/g;
   let m;
@@ -67,14 +74,6 @@ function applyV5AutoTextPromotion(rawPrompt) {
   const reversed = [...matches].reverse().join("\n\n");
   return `${rawPrompt.trim()}, teXt: ${reversed}`;
 }
-
-const UC_PRESET_TAGS = {
-  0: "lowres, {bad}, error, fewer, extra, missing, worst quality, jpeg artifacts, bad quality, watermark, unfinished, displeasing, chromatic aberration, signature, extra digits, artistic error, username, scan, [abstract]",
-  1: "lowres, jpeg artifacts, worst quality, watermark, blurry, very displeasing",
-  2: "nsfw, lowres, {bad}, error, worst quality, jpeg artifacts, watermark, human",
-  3: "lowres, {bad}, error, worst quality, jpeg artifacts, watermark, furry, animal ears",
-  4: "",
-};
 
 function parseNovelAiError(status, rawText) {
   let msg = rawText ? String(rawText).slice(0, 320) : `NovelAI returned HTTP ${status}`;
@@ -268,6 +267,19 @@ export async function generateWithNovelAi({
   const hasQualityTags = tools.includes("quality_tags");
   const hasVarietyPlus = tools.includes("variety_plus");
   const hasAutoText = isV5 && tools.includes("auto_text_block");
+  const warnings = [];
+
+  const refMode = naiOptions.referenceMode || "precise"; // "precise" | "vibe" | "img2img"
+
+  // BUG-8: NovelAI V5 Medium is a distilled 14-step model that does not support Precise Reference
+  if (isV5Medium && referenceImages.length > 0 && refMode === "precise") {
+    throw new ProviderApiError({
+      code: "validation_error",
+      message: "Precise Reference is not supported on NovelAI Diffusion V5 Medium (14-step distilled model).",
+      hint: "Switch to NovelAI Diffusion V5 Full (High Effort) or V5 Curated to use Precise Reference, or change Reference Mode to Img2Img.",
+      status: 400,
+    });
+  }
 
   const aspect = settings.aspectRatioEnabled && settings.aspectRatio ? settings.aspectRatio : "2:3";
   const resTier = settings.resolutionEnabled && settings.resolution ? settings.resolution : "Normal";
@@ -277,43 +289,67 @@ export async function generateWithNovelAi({
 
   const steps = isV5Medium
     ? 14
-    : Math.max(1, Math.min(50, Math.round(Number(naiOptions.steps) || 28)));
+    : Math.max(1, Math.min(50, Math.round(Number(naiOptions.steps) || (isV5 ? 24 : 28))));
   const scale = Number.isFinite(Number(naiOptions.scale))
-    ? Math.max(0, Math.min(15, Number(naiOptions.scale)))
+    ? Math.round(Math.max(0, Math.min(15, Number(naiOptions.scale))) * 100) / 100
+    : isV5
+    ? 4.5
     : 5.0;
-  const cfgRescale = Number.isFinite(Number(naiOptions.cfgRescale))
-    ? Math.max(0, Math.min(1, Number(naiOptions.cfgRescale)))
+  const cfgRescale = isV5Medium
+    ? 0
+    : Number.isFinite(Number(naiOptions.cfgRescale))
+    ? Math.round(Math.max(0, Math.min(1, Number(naiOptions.cfgRescale))) * 100) / 100
     : 0;
-  const sampler = naiOptions.sampler || "k_euler_ancestral";
-  const noiseSchedule = naiOptions.noiseSchedule || "karras";
-  const ucPreset = Number.isInteger(Number(naiOptions.ucPreset))
+  const sampler = isV5Medium
+    ? "k_euler_ancestral"
+    : naiOptions.sampler || "k_euler_ancestral";
+  const noiseSchedule = isV5 ? "karras" : naiOptions.noiseSchedule || "karras";
+  const ucPreset = isV5Medium
+    ? 0
+    : Number.isInteger(Number(naiOptions.ucPreset))
     ? Math.max(0, Math.min(4, Number(naiOptions.ucPreset)))
-    : 1;
+    : 3;
 
   const seed =
     Number.isInteger(Number(naiOptions.seed)) && Number(naiOptions.seed) > 0
       ? Number(naiOptions.seed)
       : Math.floor(Math.random() * 4_294_967_295);
 
+  // BUG-2: Append official V5/V4.5 Quality Tags & RGBA BEFORE `teXt:` promotion so trailing tags never render as text
   let finalPrompt = prompt.trim();
-  if (hasAutoText) {
-    finalPrompt = applyV5AutoTextPromotion(finalPrompt);
-  }
   if (hasQualityTags) {
-    const qSuffix = isV5
-      ? "masterpiece, best quality, very aesthetic, absurdres"
-      : "masterpiece, best quality, amazing quality, very aesthetic, absurdres";
-    if (!finalPrompt.toLowerCase().includes("best quality")) {
-      finalPrompt = `${finalPrompt}, ${qSuffix}`;
+    const qVariant = naiOptions.qualityTagsVariant === "light" ? "light" : "standard";
+    const qSuffix = getNovelAiQualityTags(modelCap.id, qVariant);
+    const lowerPrompt = finalPrompt.toLowerCase();
+    if (!lowerPrompt.includes(qSuffix.toLowerCase()) && !lowerPrompt.includes("very aesthetic, masterpiece")) {
+      finalPrompt = appendTagsBeforeTextBlock(finalPrompt, qSuffix);
     }
   }
   if (hasTransparentBg && !/transparent background/i.test(finalPrompt)) {
-    finalPrompt = `${finalPrompt}, transparent background, has alpha`;
+    finalPrompt = appendTagsBeforeTextBlock(finalPrompt, "transparent background, has alpha");
+  }
+  if (hasAutoText) {
+    finalPrompt = applyV5AutoTextPromotion(finalPrompt);
   }
 
   const userUc = typeof naiOptions.negativePrompt === "string" ? naiOptions.negativePrompt.trim() : "";
-  const presetUc = UC_PRESET_TAGS[ucPreset] || "";
-  const finalNegative = [presetUc, userUc].filter(Boolean).join(", ");
+  const presetUc = getNovelAiUcPresetString(modelCap.id, ucPreset);
+  let finalNegative = "";
+  if (isV5Medium) {
+    if (userUc) {
+      warnings.push(
+        "V5 Medium Effort implicitly guides away from Heavy UC and ignores custom Undesired Content. Use negative emphasis (e.g. -2::tag::) in the prompt or switch to V5 Full (High Effort)."
+      );
+    }
+    finalNegative = presetUc;
+  } else if (presetUc && userUc) {
+    // Avoid duplicating preset string if the user already pasted it verbatim
+    const normPreset = presetUc.toLowerCase().replace(/\s+/g, " ");
+    const normUser = userUc.toLowerCase().replace(/\s+/g, " ");
+    finalNegative = normUser.includes(normPreset) ? userUc : `${presetUc}, ${userUc}`;
+  } else {
+    finalNegative = presetUc || userUc;
+  }
 
   // Multi-character captions (`v4_prompt.caption.char_captions`)
   const maxChars = isV5 ? 22 : 6;
@@ -329,8 +365,8 @@ export async function generateWithNovelAi({
     char_caption: c.prompt.trim(),
     centers: [
       {
-        x: Math.max(0, Math.min(1, Number(c.x) || 0.5)),
-        y: Math.max(0, Math.min(1, Number(c.y) || 0.5)),
+        x: sanitizeNovelAiCoordinate(c.x, 0.5),
+        y: sanitizeNovelAiCoordinate(c.y, 0.5),
       },
     ],
   }));
@@ -338,14 +374,13 @@ export async function generateWithNovelAi({
     char_caption: typeof c.uc === "string" ? c.uc.trim() : "",
     centers: [
       {
-        x: Math.max(0, Math.min(1, Number(c.x) || 0.5)),
-        y: Math.max(0, Math.min(1, Number(c.y) || 0.5)),
+        x: sanitizeNovelAiCoordinate(c.x, 0.5),
+        y: sanitizeNovelAiCoordinate(c.y, 0.5),
       },
     ],
   }));
 
   const count = Math.max(1, Math.min(modelCap.maxImages || 4, Math.round(Number(settings.count) || 1)));
-  const refMode = naiOptions.referenceMode || "precise"; // "precise" | "vibe" | "img2img"
 
   let action = "generate";
   const parameters = {
@@ -501,7 +536,7 @@ export async function generateWithNovelAi({
       notesText: `Seed: ${seed} · Sampler: ${sampler} (${noiseSchedule}) · Steps: ${steps} · Scale: ${scale}`,
       dimensions: `${width}x${height}`,
     })),
-    warnings: [],
+    warnings,
     resolvedUrl: endpointUrl,
     transport: action === "img2img" ? "ai/generate-image (img2img)" : "ai/generate-image",
     telemetry: null,
@@ -578,20 +613,21 @@ export async function upscaleWithNovelAi({
   const h = Math.max(64, Number(height) || 1216);
   const endpointUrl = `${baseUrl}/ai/upscale`;
 
+  const effScale = Number(scale) || 4;
   const images = await postNovelAiBinaryOrJson(endpointUrl, authHeaders, {
     image: cleanImg,
     width: w,
     height: h,
-    scale: Number(scale) || 4,
+    scale: effScale,
   });
 
   return {
     images: images.map((img) => ({
       ...img,
-      dimensions: `${w * 4}x${h * 4}`,
+      dimensions: `${w * effScale}x${h * effScale}`,
     })),
     resolvedUrl: endpointUrl,
-    transport: "ai/upscale (4x)",
+    transport: `ai/upscale (${effScale}x)`,
   };
 }
 

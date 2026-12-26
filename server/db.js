@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, existsSync, unlinkSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { sniffImageFormatAndDimensions } from "../shared/image-metadata.js";
 
 const MIME_TO_EXT = {
   "image/png": "png",
@@ -43,16 +44,20 @@ export function createHistoryStore(dataDir) {
       filename TEXT NOT NULL,
       endpoint_mode TEXT NOT NULL,
       transport TEXT NOT NULL,
-      category TEXT
+      category TEXT,
+      nai_options_json TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_images_created_at ON generated_images(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_images_session_id ON generated_images(session_id);
   `);
 
-  // Seamless migration for pre-existing SQLite databases created before `category`
+  // Seamless migrations for pre-existing SQLite databases
   const existingCols = db.prepare("PRAGMA table_info(generated_images)").all();
   if (!existingCols.some((c) => c.name === "category")) {
     db.exec("ALTER TABLE generated_images ADD COLUMN category TEXT;");
+  }
+  if (!existingCols.some((c) => c.name === "nai_options_json")) {
+    db.exec("ALTER TABLE generated_images ADD COLUMN nai_options_json TEXT;");
   }
   db.exec("CREATE INDEX IF NOT EXISTS idx_images_category ON generated_images(category);");
 
@@ -61,12 +66,14 @@ export function createHistoryStore(dataDir) {
       id, batch_id, session_id, created_at, provider, model, prompt,
       revised_prompt, notes_text, grounding_html, grounding_links_json,
       aspect_ratio, resolution, dimensions, thinking_level, tools_json,
-      reference_count, mime_type, filename, endpoint_mode, transport, category
+      reference_count, mime_type, filename, endpoint_mode, transport, category,
+      nai_options_json
     ) VALUES (
       $id, $batchId, $sessionId, $createdAt, $provider, $model, $prompt,
       $revisedPrompt, $notesText, $groundingHtml, $groundingLinksJson,
       $aspectRatio, $resolution, $dimensions, $thinkingLevel, $toolsJson,
-      $referenceCount, $mimeType, $filename, $endpointMode, $transport, $category
+      $referenceCount, $mimeType, $filename, $endpointMode, $transport, $category,
+      $naiOptionsJson
     )
   `);
 
@@ -121,6 +128,7 @@ export function createHistoryStore(dataDir) {
     if (!row) return null;
     let tools = [];
     let groundingLinks = [];
+    let naiOptions = null;
     try {
       tools = row.tools_json ? JSON.parse(row.tools_json) : [];
     } catch {
@@ -130,6 +138,11 @@ export function createHistoryStore(dataDir) {
       groundingLinks = row.grounding_links_json ? JSON.parse(row.grounding_links_json) : [];
     } catch {
       groundingLinks = [];
+    }
+    try {
+      naiOptions = row.nai_options_json ? JSON.parse(row.nai_options_json) : null;
+    } catch {
+      naiOptions = null;
     }
     return {
       id: row.id,
@@ -155,55 +168,15 @@ export function createHistoryStore(dataDir) {
       endpointMode: row.endpoint_mode,
       transport: row.transport,
       category: row.category || null,
+      naiOptions,
     };
   }
 
-  function sniffImageDimensions(bytes, mimeType) {
+  function sniffImageDimensions(bytes) {
     try {
-      // PNG: bytes 16..23 contain big-endian uint32 width & height in IHDR
-      if (
-        mimeType === "image/png" &&
-        bytes.length >= 24 &&
-        bytes[0] === 0x89 &&
-        bytes[1] === 0x50 &&
-        bytes[2] === 0x4e &&
-        bytes[3] === 0x47
-      ) {
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const w = view.getUint32(16, false);
-        const h = view.getUint32(20, false);
-        if (w > 0 && h > 0) return `${w}x${h}`;
-      }
-      // GIF: bytes 6..9 little-endian uint16 width & height
-      if (mimeType === "image/gif" && bytes.length >= 10 && bytes[0] === 0x47 && bytes[1] === 0x49) {
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const w = view.getUint16(6, true);
-        const h = view.getUint16(8, true);
-        if (w > 0 && h > 0) return `${w}x${h}`;
-      }
-      // JPEG SOF0/SOF2 scan
-      if ((mimeType === "image/jpeg" || mimeType === "image/jpg") && bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-        let i = 2;
-        while (i + 9 < bytes.length) {
-          if (bytes[i] !== 0xff) {
-            i++;
-            continue;
-          }
-          const marker = bytes[i + 1];
-          if (marker === 0xff) {
-            i++;
-            continue;
-          }
-          if (marker >= 0xc0 && marker <= 0xc3) {
-            const h = (bytes[i + 5] << 8) | bytes[i + 6];
-            const w = (bytes[i + 7] << 8) | bytes[i + 8];
-            if (w > 0 && h > 0) return `${w}x${h}`;
-            break;
-          }
-          const segLen = (bytes[i + 2] << 8) | bytes[i + 3];
-          if (segLen < 2) break;
-          i += 2 + segLen;
-        }
+      const info = sniffImageFormatAndDimensions(bytes);
+      if (info.width > 0 && info.height > 0) {
+        return `${info.width}x${info.height}`;
       }
     } catch {
       // Ignore dimension sniff failure
@@ -259,6 +232,7 @@ export function createHistoryStore(dataDir) {
     endpointMode,
     transport,
     category = null,
+    naiOptions = null,
   }) {
     const bytes = Buffer.from(base64Data, "base64");
     const declaredMime = (mimeType || "image/png").split(";")[0].trim().toLowerCase();
@@ -269,7 +243,7 @@ export function createHistoryStore(dataDir) {
     const filePath = path.join(imagesDir, filename);
     writeFileSync(filePath, bytes);
 
-    const detectedDims = sniffImageDimensions(bytes, cleanMime) || dimensions || null;
+    const detectedDims = sniffImageDimensions(bytes) || dimensions || null;
     const createdAt = new Date().toISOString();
 
     insertStmt.run({
@@ -295,6 +269,7 @@ export function createHistoryStore(dataDir) {
       $endpointMode: endpointMode,
       $transport: transport,
       $category: typeof category === "string" && category.trim() ? category.trim().slice(0, 64) : null,
+      $naiOptionsJson: naiOptions && typeof naiOptions === "object" ? JSON.stringify(naiOptions) : null,
     });
     return rowToItem(getByIdStmt.get({ $id: id }));
   }

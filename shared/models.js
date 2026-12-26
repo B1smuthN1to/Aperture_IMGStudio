@@ -815,12 +815,307 @@ export const MODELS = [
   },
 ];
 
-export function getModelCapabilities(modelId) {
-  return MODELS.find((m) => m.id === modelId) || MODELS[0];
+export const CUSTOM_MODEL_ID_RE = /^[A-Za-z0-9._:/@-]{1,128}$/;
+
+/**
+ * Resolves capabilities for either a built-in model ID or a polled/manual custom model ID
+ * using a valid provider template (`gemini` | `openai` | `novelai`).
+ * Returns `null` if unknown and no valid `providerHint` / safe model ID is provided.
+ */
+export function resolveModelCapabilities(modelId, providerHint = "") {
+  const exact = MODELS.find((m) => m.id === modelId);
+  if (exact) return exact;
+
+  const cleanId = typeof modelId === "string" ? modelId.trim() : "";
+  if (!cleanId || !CUSTOM_MODEL_ID_RE.test(cleanId)) return null;
+
+  const provider = PROVIDERS[providerHint] ? providerHint : "";
+  if (!provider) return null;
+
+  const template = MODELS.find((m) => m.provider === provider);
+  if (!template) return null;
+
+  return {
+    ...template,
+    id: cleanId,
+    name: cleanId,
+    shortName: cleanId.length > 28 ? `${cleanId.slice(0, 26)}…` : cleanId,
+    tier: "Custom / Polled",
+    description: `Custom or endpoint-polled ${PROVIDERS[provider].name} model (${cleanId}).`,
+    isCustomModel: true,
+    defaultForProvider: false,
+  };
+}
+
+export function getModelCapabilities(modelId, providerHint = "") {
+  return resolveModelCapabilities(modelId, providerHint) || MODELS[0];
 }
 
 export function getModelsByProvider(providerId) {
   return MODELS.filter((m) => m.provider === providerId);
+}
+
+/**
+ * Custom LLM routing protocols (shown in a dropdown when `providerPreset === "custom"`).
+ */
+export const LLM_CUSTOM_PROTOCOLS = [
+  {
+    id: "openai-chat",
+    label: "OpenAI Chat Completions (/v1/chat/completions)",
+    defaultAuthScheme: "bearer",
+  },
+  {
+    id: "openai-responses",
+    label: "OpenAI Responses API (/v1/responses)",
+    defaultAuthScheme: "bearer",
+  },
+  {
+    id: "anthropic-messages",
+    label: "Anthropic Messages API (/v1/messages)",
+    defaultAuthScheme: "x-api-key",
+  },
+  {
+    id: "gemini-native",
+    label: "Google Gemini Native (:generateContent)",
+    defaultAuthScheme: "x-goog-api-key",
+  },
+  {
+    id: "ollama-native",
+    label: "Ollama Native Chat (/api/chat)",
+    defaultAuthScheme: "none",
+  },
+];
+
+/**
+ * Canonical LLM provider presets and endpoint-specific conditional routing toggles.
+ * UI displays ONLY the `routingToggles` belonging to the currently selected preset,
+ * or shows the `LLM_CUSTOM_PROTOCOLS` + Auth Scheme dropdowns when `id === "custom"`.
+ */
+export const LLM_PROVIDER_PRESETS = [
+  {
+    id: "openai",
+    name: "OpenAI",
+    defaultBaseUrl: "https://api.openai.com/v1",
+    defaultAuthScheme: "bearer",
+    defaultModel: "gpt-4.1-mini",
+    requiresKey: true,
+    keyPlaceholder: "sk-proj-...",
+    routingToggles: [
+      {
+        key: "useResponsesApi",
+        label: "Use Responses API (/responses instead of /chat/completions)",
+        hint: "Routes prompt composer calls to POST /responses (recommended for reasoning & GPT-5 models).",
+        defaultValue: false,
+      },
+      {
+        key: "preferJsonObject",
+        label: "Enforce JSON response_format",
+        hint: "Requests structured JSON output for deterministic field extraction.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "gemini",
+    name: "Google Gemini",
+    defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    defaultAuthScheme: "x-goog-api-key",
+    defaultModel: "gemini-2.5-flash",
+    requiresKey: true,
+    keyPlaceholder: "AIza... or OAuth ya29...",
+    routingToggles: [
+      {
+        key: "useOpenAiCompat",
+        label: "Use OpenAI-Compatible Endpoint (/openai/chat/completions)",
+        hint: "Switches from native :generateContent to Gemini's OpenAI-compatible gateway route.",
+        defaultValue: false,
+      },
+      {
+        key: "preferJsonMime",
+        label: "Request Native application/json MIME Output",
+        hint: "Sets generationConfig.responseMimeType = application/json on native Gemini calls.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "claude",
+    name: "Anthropic Claude",
+    defaultBaseUrl: "https://api.anthropic.com/v1",
+    defaultAuthScheme: "x-api-key",
+    defaultModel: "claude-sonnet-4-5",
+    requiresKey: true,
+    keyPlaceholder: "sk-ant-...",
+    routingToggles: [
+      {
+        key: "useOpenAiCompat",
+        label: "Use OpenAI-Compatible Proxy Routing (/chat/completions)",
+        hint: "Toggle on when pointing Claude through an OpenAI-compatible proxy instead of native /v1/messages.",
+        defaultValue: false,
+      },
+      {
+        key: "enablePromptCache",
+        label: "Enable Anthropic Ephemeral System Prompt Caching",
+        hint: "Adds cache_control: ephemeral on the V5 guide & tag catalog system prompt block.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    defaultBaseUrl: "https://openrouter.ai/api/v1",
+    defaultAuthScheme: "bearer",
+    defaultModel: "anthropic/claude-sonnet-4.5",
+    requiresKey: true,
+    keyPlaceholder: "sk-or-v1-...",
+    routingToggles: [
+      {
+        key: "includeAttributionHeaders",
+        label: "Include HTTP-Referer & X-Title Attribution Headers",
+        hint: "Sends Aperture Studio identification headers recommended by OpenRouter.",
+        defaultValue: true,
+      },
+      {
+        key: "allowFallbacks",
+        label: "Enable Upstream Provider Fallbacks",
+        hint: "Allows OpenRouter to automatically route around upstream provider outages.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    defaultBaseUrl: "https://api.deepseek.com/v1",
+    defaultAuthScheme: "bearer",
+    defaultModel: "deepseek-chat",
+    requiresKey: true,
+    keyPlaceholder: "sk-...",
+    routingToggles: [
+      {
+        key: "useBetaPath",
+        label: "Use DeepSeek Beta Base Path (/beta)",
+        hint: "Routes requests through api.deepseek.com/beta for FIM / beta features.",
+        defaultValue: false,
+      },
+      {
+        key: "stripReasoningTags",
+        label: "Strip Reasoning (think) Blocks from Composer Output",
+        hint: "Removes internal chain-of-thought tags when using deepseek-reasoner.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "xai",
+    name: "xAI (Grok)",
+    defaultBaseUrl: "https://api.x.ai/v1",
+    defaultAuthScheme: "bearer",
+    defaultModel: "grok-3-mini",
+    requiresKey: true,
+    keyPlaceholder: "xai-...",
+    routingToggles: [
+      {
+        key: "useResponsesApi",
+        label: "Use xAI Responses API (/responses)",
+        hint: "Switches from /chat/completions to xAI's /responses endpoint.",
+        defaultValue: false,
+      },
+      {
+        key: "preferJsonObject",
+        label: "Enforce JSON response_format",
+        hint: "Requests JSON object output when supported by the selected Grok model.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    defaultBaseUrl: "https://api.groq.com/openai/v1",
+    defaultAuthScheme: "bearer",
+    defaultModel: "llama-3.3-70b-versatile",
+    requiresKey: true,
+    keyPlaceholder: "gsk_...",
+    routingToggles: [
+      {
+        key: "preferJsonObject",
+        label: "Use JSON Object Response Mode",
+        hint: "Enforces valid JSON output on Groq's OpenAI-compatible inference engine.",
+        defaultValue: true,
+      },
+      {
+        key: "stripReasoningTags",
+        label: "Strip Reasoning (think) Blocks",
+        hint: "Cleans reasoning traces emitted by Qwen / DeepSeek-distill models on Groq.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    defaultBaseUrl: "https://api.mistral.ai/v1",
+    defaultAuthScheme: "bearer",
+    defaultModel: "mistral-small-latest",
+    requiresKey: true,
+    keyPlaceholder: "Mistral API key...",
+    routingToggles: [
+      {
+        key: "safePrompt",
+        label: "Enable Mistral safe_prompt Guardrail",
+        hint: "Sets safe_prompt: true on Mistral chat completion requests.",
+        defaultValue: false,
+      },
+      {
+        key: "preferJsonObject",
+        label: "Enforce JSON response_format",
+        hint: "Requests structured JSON responses from Mistral.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "ollama",
+    name: "Ollama (Local)",
+    defaultBaseUrl: "http://127.0.0.1:11434",
+    defaultAuthScheme: "none",
+    defaultModel: "qwen3:8b",
+    requiresKey: false,
+    keyPlaceholder: "Optional bearer token (leave blank for local Ollama)",
+    routingToggles: [
+      {
+        key: "useNativeOllamaChat",
+        label: "Use Native Ollama /api/chat (instead of /v1/chat/completions)",
+        hint: "Talks directly to Ollama's native /api/chat & /api/tags routes.",
+        defaultValue: true,
+      },
+      {
+        key: "stripReasoningTags",
+        label: "Strip Reasoning (think) Tags",
+        hint: "Removes internal chain-of-thought reasoning blocks emitted by local Qwen / DeepSeek models.",
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    id: "custom",
+    name: "Custom Endpoint",
+    defaultBaseUrl: "",
+    defaultAuthScheme: "bearer",
+    defaultModel: "",
+    requiresKey: false,
+    keyPlaceholder: "Optional API key / token",
+    routingToggles: [],
+  },
+];
+
+export function getLlmProviderPreset(presetId) {
+  return (
+    LLM_PROVIDER_PRESETS.find((p) => p.id === presetId) ||
+    LLM_PROVIDER_PRESETS.find((p) => p.id === "custom")
+  );
 }
 
 /**

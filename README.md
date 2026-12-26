@@ -1,8 +1,8 @@
 # Aperture — AI Image Studio & Multi-Provider API Router
 
-Ever found the right image three prompts ago? Aperture keeps your images and prompts together, so you can pick up where you left off. Switch providers, reuse an image as a reference, or download a whole session.
+Ever found the right image three prompts ago? Aperture keeps your images and prompts together, so you can pick up where you left off. Switch providers, drop in an image to reuse as a reference or pull out its prompt metadata, draft prompts with an LLM backed by model guides and a built-in tag wiki, or download a whole session.
 
-The studio runs on [Bun](https://bun.sh) with zero external packages and connects to **Google Gemini** (`Nano Banana`), **OpenAI** (`GPT-Image` & `/v1/responses`), and **NovelAI** (`Diffusion V5` & `V4.5`). Image generation uses your chosen provider and may incur charges.
+The studio runs on [Bun](https://bun.sh) with zero external packages and connects to **Google Gemini** (`Nano Banana`), **OpenAI** (`GPT-Image` & `/v1/responses`), and **NovelAI** (`Diffusion V5` & `V4.5`), plus optional LLM connections (`OpenAI`, `Gemini`, `Claude`, `OpenRouter`, `DeepSeek`, `xAI`, `Groq`, `Mistral`, `Ollama`, or `Custom`) for prompt composition. Image generation and LLM calls use your chosen providers and may incur charges.
 
 ![Adaptive Optical Dock — Google Gemini Nano Banana 3](docs/screenshots/01-adaptive-dock-gemini.png)
 *Layout 1 (**Adaptive Optical Dock**) running **Google Gemini Nano Banana 3** (`4K`, `16:9`, Thinking `Medium`, Google Web & Image Grounding) with prompt-driven stage upscaling and Date/Category-grouped archive.*
@@ -82,15 +82,25 @@ docker run -d \
 - **Selectable Studio UI Layout Themes**:
   - Switch live in **Settings → Studio Layout Theme** between **1. Adaptive Optical Dock** (top viewfinder stage + morphing bottom parameter dock + right archive rail), **2. Three-Column Workbench** (dedicated left scrollable parameter inspector + full-height portrait stage), and **3. Canvas-First Floating HUD** (full-bleed darkroom canvas with a collapsible floating glass composer and parameter blades).
 - **Model-Aware Prompt & Parameter Dock**:
-  - Toggleable **Aspect Ratio** (up to 14 ratios from `1:8` to `8:1` on Gemini; 10 ratios from `1:3` to `3:1` solved onto OpenAI's 16px pixel grid; 6 ratios solved onto NovelAI's 64px canvas presets).
-  - Toggleable **Resolution** (`512px`, `1K`, `2K`, `4K`, `8K` on Gemini; `1K`–`4K` + quality tier mapping up to `3840x2160` on OpenAI; `Small`, `Normal`, `Large`, and `Wallpaper` on NovelAI).
-  - Toggleable **Thinking / Complexity & Sampling** (`thinkingLevel` for Gemini; `complexity` planning tier for GPT-Image 2.5/2.6; `1..50` steps, CFG guidance, samplers, noise schedules, and Undesired Content presets for NovelAI).
-  - **Auto-Detected Model Tools**: Exposes Google Web Search, Google Image Search, Responses API Web Search, native RGBA Alpha Transparency, Vector SVG output, NovelAI Quality Tags, Variety+ (`skip_cfg_above_sigma=58`), and V5 Auto `"teXt:"` quote promotion only when the selected model supports them.
-  - **NovelAI V5 & V4.5 Specialized Suite**: Interactive 2D **Multi-Character Spatial Positioning** pad (up to **22 characters** on V5, **6** on V4.5), **Precise Reference** (Character, Style, Character & Style, plus V5-only **Outfit Reference**, **`Prefer same outfit`**, and `0–5` Strength vs. V4.5 **`Fidelity` slider**), **Vibe Transfer** (up to 16 vibes with server-cached `/ai/encode-vibe`), and **Director Tools** (`Remove BG`, `Line Art`, `Sketch`, `Colorize`, `Emotion` across 24 moods, and `Declutter`).
+  - Toggleable **Aspect Ratio** and **Resolution** dropdown selectors with live pixel dimension readouts (up to 14 ratios from `1:8` to `8:1` on Gemini; 10 ratios from `1:3` to `3:1` solved onto OpenAI's 16px pixel grid; 6 ratios solved onto NovelAI's 64px canvas presets; `512px`–`8K` on Gemini, `1K`–`4K` up to `3840x2160` on OpenAI, and `Small`/`Normal`/`Large`/`Wallpaper` on NovelAI).
+  - Toggleable **Thinking / Complexity & Sampling** (`thinkingLevel` for Gemini; `complexity` planning tier for GPT-Image 2.5/2.6; `1..50` steps, `0.1`-step CFG guidance slider synced with direct numeric input, CFG rescale, seed lock/randomize, samplers, noise schedules, and canonical V5/V4.5 Undesired Content presets for NovelAI, with V5 Medium 14-step/Euler a constraints enforced).
+  - **Auto-Detected Model Tools**: Exposes Google Web Search, Google Image Search, Responses API Web Search, native RGBA Alpha Transparency, Vector SVG output, NovelAI Quality Tags (`Standard` / `Light`), Variety+ (`skip_cfg_above_sigma=58`), and V5 Auto `"teXt:"` quote promotion only when the selected model supports them.
+  - **NovelAI V5 & V4.5 Specialized Suite**: Collapsible **Multi-Character Spatial Positioning** (up to **22 characters** on V5, **6** on V4.5) with a temporary interactive pin overlay drawn directly over the stage viewfinder (aspect-accurate bounds, pointer drag, 5×5 snap, keyboard nudging), **Precise Reference** (Character, Style, Character & Style, plus V5-only **Outfit Reference**, **`Prefer same outfit`**, and `0–5` Strength vs. V4.5 **`Fidelity` slider**), **Vibe Transfer** (up to 16 vibes with server-cached `/ai/encode-vibe`), and **Director Tools** (`Remove BG`, `Line Art`, `Sketch`, `Colorize`, `Emotion` across 24 moods, and `Declutter`).
   - **Provider-Aware Stage Upscaling**: Dispatches dedicated neural **4× Upscale** (`POST /ai/upscale`) or `1.5×` Img2Img Enhance when NovelAI is active, and attaches the current stage frame as a reference image with a high-definition target resolution upscale prompt (`2K`, `4K`, or `8K`) when Google Gemini, OpenAI, or an associated custom endpoint is active.
-  - **Batch Image Count & Reference Frame Strip**: Native `n` (`1..10`) on OpenAI, native `n_samples` (`1..4`) on NovelAI, and bounded parallel fan-out (`1..4`) on Gemini, plus drag-and-drop, browse, clipboard paste, or **Use as Reference** uploads enforced against per-model limits (`0`, `3`, `14`, or `16` images).
-- **Multi-Transport Backend Router & Encrypted Endpoint Vault**:
+  - **Batch Image Count & Reference Frame Strip**: Native `n` (`1..10`) on OpenAI, native `n_samples` (`1..4`) on NovelAI, and bounded parallel fan-out (`1..4`) on Gemini, plus full-window drag-and-drop, browse, clipboard paste, or **Use as Reference** uploads enforced against per-model limits (`0`, `3`, `14`, or `16` images).
+- **Full-Window Drag & Drop + Multi-Format Metadata Import**:
+  - Drag an image anywhere onto the studio window to choose between **Add as Reference** and **Extract & Import Metadata**.
+  - Zero-dependency binary parser (`shared/image-metadata.js`) reads PNG (`tEXt`, `zTXt`, `iTXt`, `eXIf`), WebP (`EXIF`, `XMP`), JPEG (`APP1`, `COM`), and **NovelAI stealth alpha-channel** payloads (`stealth_pngcomp`, `stealth_pnginfo`, `stealth_rgbcomp`, `stealth_rgbinfo` via a pure-JS PNG scanline decoder immune to browser canvas LSB noise), normalizing **NovelAI V5/V4.5/V4/V3**, **Automatic1111/Forge**, and **ComfyUI** graphs.
+  - Selective **Import Metadata** modal lets you toggle Positive Prompt, Negative Prompt/UC, Generation Settings, Characters (**Overwrite** or **Append**), and Seed—with optional V4.5/A1111 emphasis weight cleanup and reference attachment.
+- **AI Prompt Composer & Searchable Tag Wiki Catalog**:
+  - Slide-over **Prompt Studio** drawer (`AI Composer` and `# Tag Wiki` triggers in the prompt header) available across all three layout themes and mobile.
+  - **LLM Prompt Composer** (`server/prompt-composer/index.js`): indexes the bundled NovelAI V5 official/community prompt guides (`docs/prompt-guides/novelai-v5/`) alongside the verified tag catalog, offering 4 target presets (`NovelAI V5`, `NovelAI V4.5`, `Gemini`, `OpenAI`), 7 auto-detected specialist skills, `Compile` / `Refine` / `Diagnose` modes, 3 context budgets, an offline deterministic V5 linter/auto-fixer, per-field Apply/Append actions, and 1-step Undo rollback.
+  - **Tag Wiki Catalog** (`shared/tag-catalog.js`, `docs/TAG_WIKI_CATALOG.md`): 457 SFW Danbooru & Gelbooru tags across 20 categories plus 9 official NovelAI V5 pipe-tag renames and 25 tag pitfalls, with instant search, category filters, and click-to-insert into Base Prompt, Undesired Content, or any active Character slot.
+- **Multi-Transport Backend Router, Branch Auto-Binding, Model Polling & Encrypted Vault**:
   - **Direct Auto / Direct Gemini / Direct OpenAI / Direct NovelAI** modes, ad-hoc **Custom API Gateway** mode, and **Saved Custom Endpoints** sealed in a server-side **`AES-256-GCM` Encrypted Key Vault** (`server/vault.js`), allowing 1-click switching across custom proxies while preserving provider-specific layouts (including NovelAI's full toolset on custom NovelAI endpoints).
+  - **Per-Branch Connection Auto-Binding**: Assign a direct or saved endpoint per image branch (`Gemini`, `OpenAI`, `NovelAI`) in Settings so switching model branches automatically activates its bound connection.
+  - **Endpoint Model Polling & Manual Pinning**: Poll accessible models from compatible image and LLM endpoints (`POST /api/endpoints/models`, `POST /api/llm/connections/models`) while retaining manual model ID entry and custom pinning.
+  - **Multi-Provider LLM Connections**: Configure sealed LLM endpoints for `OpenAI`, `Gemini`, `Claude`, `OpenRouter`, `DeepSeek`, `xAI`, `Groq`, `Mistral`, `Ollama`, or `Custom` with conditional per-provider routing toggles (e.g., OpenAI Responses API vs. Chat Completions, Claude Anthropic Messages + Prompt Caching vs. OpenAI-compatible proxy, Gemini native vs. OpenAI-compatible, DeepSeek `/beta` + think-tag stripping, Ollama native `/api/chat` vs. OpenAI-compatible) and explicit protocol/auth dropdowns for `Custom`.
   - Automatic OpenAI endpoint switching across `POST /images/generations` (text-to-image), `POST /images/edits` (1–16 reference images, with `415` JSON-to-multipart fallback), and `POST /responses` (when `web_search` or Responses transport is active).
   - Dual Gemini transport support across stateless `POST /models/{model}:generateContent` (filtering intermediate `thought: true` parts and extracting Search Grounding citations) and `POST /interactions` (`Api-Revision: 2026-05-20`), supporting both `AIza…` API keys and **Google OAuth 2.0 Bearer tokens (`ya29…`)** with `x-goog-user-project`.
   - Binary NovelAI `POST /ai/generate-image`, `/ai/augment-image`, and `/ai/upscale` handling with zero-dependency Central Directory + Deflate ZIP extraction (`server/unzip.js`).
@@ -102,7 +112,7 @@ docker run -d \
   - Optional **Date Marking & Session Categorization** groups archive frames by calendar date (default) or user-defined custom categories persisted in SQLite (`PATCH /api/history/:id`).
   - Optional **Custom Download Naming Format** expands date and metadata macros (`{date}`, `{time}`, `{YYYY}`, `{MM}`, `{DD}`, `{HH}`, `{mm}`, `{ss}`, `{timestamp}`, `{provider}`, `{model}`, `{category}`, `{ratio}`, `{resolution}`, `{prompt}`, `{index}`, `{id}`) across both single-image downloads and deduplicated **Download All (`.zip`)** session archives, paired with inline two-step **Delete History**.
 - **Credential Hygiene**:
-  - Saved endpoint keys are encrypted on the server (`AES-256-GCM`) so browser clients only hold opaque profile IDs (`ep_…`) and non-reversible masked hints (`pst-••••8a3f`). Tokens remembered in the browser use `localStorage` (otherwise `sessionStorage`) and are never written to SQLite or server logs.
+  - Saved image endpoint and LLM connection keys are encrypted on the server (`AES-256-GCM`) so browser clients only hold opaque profile IDs (`ep_…`, `llm_…`) and non-reversible masked hints (`pst-••••8a3f`). Tokens remembered in the browser use `localStorage` (otherwise `sessionStorage`) and are never written to SQLite or server logs.
 
 ---
 
@@ -111,7 +121,7 @@ docker run -d \
 | Three-Column Workbench (NovelAI V5 + Live Anlas Tracker) | Canvas-First Floating HUD (OpenAI GPT-Image 2.6) |
 | :---: | :---: |
 | ![Three-Column Workbench — NovelAI V5 & Live Anlas Popover](docs/screenshots/02-novelai-v5-workbench.png) | ![Canvas-First Floating HUD — OpenAI GPT-Image 2.6 Sunburst](docs/screenshots/03-canvas-hud-openai.png) |
-| *Layout 2 (**Three-Column Workbench**) with NovelAI V5 Outfit Reference, 2D Multi-Character Spatial Positioning pad, Director Tools, 4× Neural Upscale, and Opus Anlas balance + V5 Weekly Battery tracker.* | *Layout 3 (**Canvas-First Floating HUD**) showcasing full-bleed darkroom framing with a collapsible translucent glass composer and OpenAI `4K` Prompt Upscaling.* |
+| *Layout 2 (**Three-Column Workbench**) with NovelAI V5 Outfit Reference, Multi-Character Spatial Positioning, Director Tools, 4× Neural Upscale, and Opus Anlas balance + V5 Weekly Battery tracker.* | *Layout 3 (**Canvas-First Floating HUD**) showcasing full-bleed darkroom framing with a collapsible translucent glass composer and OpenAI `4K` Prompt Upscaling.* |
 
 | Studio Layout Themes & AES-256-GCM Endpoint Vault | Mobile View (`390×844`) & Tap Anlas Popover |
 | :---: | :---: |
@@ -122,7 +132,7 @@ docker run -d \
 
 ## Supported Models
 
-*The registry currently contains 17 entries. Two OpenAI IDs (`gpt-image-1.5` and `dall-e-3`) are **legacy, gateway-specific** — OpenAI has retired both from its direct API.*
+*The built-in registry contains 17 entries; polled or manually pinned model IDs on direct or custom endpoints are also resolved dynamically (`resolveModelCapabilities` in `shared/models.js`). Two OpenAI IDs (`gpt-image-1.5` and `dall-e-3`) are **legacy, gateway-specific** — OpenAI has retired both from its direct API.*
 
 | Model ID | Provider | Aspect Ratios | Resolution / Dimensions | Thinking / Steps | Supported Tools | Max Batch | Max Refs |
 | --- | --- | ---: | --- | --- | --- | ---: | ---: |
@@ -139,7 +149,7 @@ docker run -d \
 | `gpt-image-1.5` *(legacy, gateway-specific)* | OpenAI | 3 | `1024x1024`, `1536x1024`, `1024x1536` | Unsupported | `transparent_bg`, Prompt Upscale | 10 | 16 |
 | `dall-e-3` *(legacy, gateway-specific)* | OpenAI | 3 | `1024x1024`, `1792x1024`, `1024x1792` | Unsupported | None (`b64_json`) | 1 | 0 |
 | `nai-diffusion-5-full` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps (`1.5×` Anlas) | 22 Chars, Outfit/Char/Style Ref, 16 Vibes, Straight RGBA, Auto `"teXt:"`, Director Tools, 4× Upscale | 4 | 16 |
-| `nai-diffusion-5-full-medium` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | Fixed `14` steps (Medium) | 22 Chars, Outfit/Char/Style Ref, 16 Vibes, Straight RGBA, Auto `"teXt:"`, Director Tools, 4× Upscale | 4 | 16 |
+| `nai-diffusion-5-full-medium` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | Fixed `14` steps (Medium, Euler a) | 22 Chars, 16 Vibes, Straight RGBA, Auto `"teXt:"`, Director Tools, 4× Upscale *(no Precise Ref / custom UC)* | 4 | 16 |
 | `nai-diffusion-5-curated` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps (`1.5×` Anlas) | 22 Chars, Outfit/Char/Style Ref, 16 Vibes, Straight RGBA, Auto `"teXt:"`, Director Tools, 4× Upscale | 4 | 16 |
 | `nai-diffusion-4-5-full` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps (`1.0×` Anlas) | 6 Chars, Char/Style Ref + Fidelity Slider, 16 Vibes, Director Tools, 4× Upscale | 4 | 16 |
 | `nai-diffusion-4-5-curated` | NovelAI | 6 | `Small`..`Wallpaper` (64px grid) | `1..50` steps (`1.0×` Anlas) | 6 Chars, Char/Style Ref + Fidelity Slider, 16 Vibes, Director Tools, 4× Upscale | 4 | 16 |
@@ -169,9 +179,11 @@ API keys can either be entered per-user in the web UI **Settings** dialog (or se
 
 ```mermaid
 flowchart LR
-  UI["Web Studio (public/)<br/>3 Selectable Layout Themes"] -->|"POST /api/generate"| Router["Backend Router (server/index.js)"]
-  Router --> Vault["AES-256-GCM Endpoint Vault (server/vault.js)"]
-  Router --> Cap["Capability, Grid & Anlas Solver (shared/)"]
+  UI["Web Studio (public/)<br/>3 Themes · Stage Pin Overlay · Drop Import · Prompt Studio"] -->|"REST API"| Router["Backend Router (server/index.js)"]
+  Router --> Vault["AES-256-GCM Vault v2 (server/vault.js)<br/>Endpoints · Branch Bindings · LLM Connections"]
+  Router --> Cap["Capability, Grid, Presets & Metadata (shared/)"]
+  Router --> Composer["Prompt Composer + V5 Guides & Tag Wiki (server/prompt-composer/)"]
+  Composer --> Llm["Multi-Provider LLM Client (server/providers/llm.js)"]
   Cap -->|"gemini"| Gem["Gemini Adapter (server/providers/gemini.js)"]
   Cap -->|"openai"| Oai["OpenAI Adapter (server/providers/openai.js)"]
   Cap -->|"novelai"| Nai["NovelAI Adapter + ZIP Reader (server/providers/novelai.js)"]
@@ -195,6 +207,22 @@ flowchart LR
 | `POST /api/endpoints` | Encrypts and saves a custom endpoint profile + API key into `endpoints.vault.json` (`AES-256-GCM`). |
 | `PUT /api/endpoints/:id` | Updates an existing saved custom endpoint profile in the server vault. |
 | `DELETE /api/endpoints/:id` | Deletes a saved custom endpoint profile from the server vault. |
+| `POST /api/endpoints/models` | Polls an image endpoint's accessible model list (`server/model-poller.js`). |
+| `PATCH /api/endpoints/:id/models` | Updates cached polled and manually pinned models on a saved image endpoint. |
+| `PATCH /api/direct-models/:provider` | Updates cached polled and manually pinned models on a direct provider branch. |
+| `GET /api/branch-bindings` | Returns per-branch (`gemini`, `openai`, `novelai`) connection auto-binding assignments. |
+| `PUT /api/branch-bindings` | Persists per-branch connection auto-binding assignments in the server vault. |
+| `GET /api/llm/connections` | Lists saved LLM Prompt Composer connections (opaque IDs + masked key hints) and active ID. |
+| `POST /api/llm/connections` | Encrypts and saves a new LLM connection profile with provider routing toggles. |
+| `PUT /api/llm/connections/:id` | Updates a saved LLM connection profile in the server vault. |
+| `DELETE /api/llm/connections/:id` | Deletes a saved LLM connection profile from the server vault. |
+| `PUT /api/llm/active` | Sets or clears the active LLM Prompt Composer connection ID. |
+| `POST /api/llm/connections/models` | Polls accessible models from an LLM connection endpoint. |
+| `POST /api/llm/connections/test` | Sends a lightweight live connectivity probe against a saved or draft LLM connection. |
+| `GET /api/prompt-composer/skills` | Lists Prompt Composer target presets, specialist skills, indexed V5 guide sections, and modes. |
+| `POST /api/prompt-composer/compose` | Compiles, refines, or diagnoses a prompt via the selected LLM grounded in V5 docs and the tag catalog, then runs deterministic V5 linting. |
+| `POST /api/prompt-composer/lint` | Runs the offline deterministic NovelAI V5 prompt linter and auto-fixer without calling an LLM. |
+| `GET /api/tag-catalog` | Lists or searches the 457-tag Danbooru/Gelbooru catalog, categories, V5 renames, and pitfalls (`?q=&category=&limit=`). |
 | `GET /api/models` | Returns canonical provider definitions and the 17 model registry entries (including 2 legacy, gateway-specific OpenAI IDs) from `shared/models.js`. |
 | `POST /api/generate` | Validates capabilities, solves pixel dimensions, routes upstream (`gemini`, `openai`, `novelai`), persists output frames, and returns history records + `routeMeta`. |
 | `POST /api/novelai/augment` | Runs NovelAI Director Tools (`bg-removal`, `lineart`, `sketch`, `colorize`, `emotion`, `declutter`) on a stage frame and persists the output. |
@@ -218,6 +246,10 @@ flowchart LR
 ├── docs/
 │   ├── API_ROUTING_ARCHITECTURE.md    # Deep-dive on upstream transports and payload schemas
 │   ├── UI_UX_DESIGN_SPEC.md           # Design tokens, responsive breakpoints, and interaction contracts
+│   ├── UPGRADE_DESIGN_AND_ARCHITECTURE.md # Master spec for Vault v2, stage pin overlay, metadata import & Prompt Composer
+│   ├── TAG_WIKI_CATALOG.md            # Human-readable Danbooru & Gelbooru tag wiki catalog (457 SFW tags)
+│   ├── HANDOFF.md                     # Upgrade completion handoff and verification summary
+│   ├── prompt-guides/novelai-v5/      # Bundled NovelAI V5 project instructions, UC presets, artist shortlist & positioning docs
 │   └── screenshots/                   # Frontend showcase screenshots embedded in README.md
 │       ├── 01-adaptive-dock-gemini.png
 │       ├── 02-novelai-v5-workbench.png
@@ -225,31 +257,46 @@ flowchart LR
 │       ├── 04-settings-vault-themes.png
 │       └── 05-mobile-responsive-anlas.png
 ├── public/
-│   ├── index.html                     # Studio shell, NovelAI tools, Anlas popover, & Settings modal
+│   ├── index.html                     # Studio shell, Prompt Studio drawer, drop overlay, import modal & Settings
 │   ├── js/
-│   │   ├── api.js                     # REST client wrapper
+│   │   ├── api.js                     # REST client wrapper (image gen, vault, polling, LLM composer, tag catalog)
 │   │   ├── app.js                     # DOM controller, 3-theme switcher, Anlas tracker, Upscale & Director UI
-│   │   └── state.js                   # Reactive store, session ID tracking, layout theme & vault routing state
+│   │   ├── state.js                   # Reactive store, branch bindings, session ID, theme & vault routing state
+│   │   ├── settings-connections.js    # Settings UI for branch auto-binding, model polling & LLM connections
+│   │   ├── stage-pin-overlay.js       # Temporary aspect-accurate character spatial pin overlay on the stage
+│   │   ├── drop-import.js             # Full-window drag & drop overlay + selective metadata import modal
+│   │   └── prompt-studio.js           # AI Prompt Composer & searchable Tag Wiki Catalog slide-over drawer
 │   └── styles/
-│       ├── tokens.css                 # Color, provider accent, typography, spacing, and elevation tokens
+│       ├── tokens.css                 # Color, provider accent, typography, spacing, z-index & elevation tokens
 │       ├── layout.css                 # 3 selectable layout themes (Adaptive Dock, Workbench, Floating HUD)
-│       └── components.css             # Stage, capability cards, character pad, quota popover, vault, modals
+│       └── components.css             # Stage, dropdowns, pin overlay, drop/import modals, Prompt Studio, vault
 ├── server/
-│   ├── index.js                       # Bun HTTP server, API router, vault & NovelAI routes, SIGTERM handler
-│   ├── db.js                          # bun:sqlite WAL history store + magic-byte MIME/dimension sniffer
-│   ├── vault.js                       # AES-256-GCM encrypted server-side custom endpoint & API key vault
+│   ├── index.js                       # Bun HTTP server, API router, vault, polling, LLM & NovelAI routes
+│   ├── db.js                          # bun:sqlite WAL history store + PNG/JPEG/WebP/SVG MIME & dimension sniffer
+│   ├── vault.js                       # AES-256-GCM Vault v2 (image endpoints, branch bindings, LLM connections)
+│   ├── model-poller.js                # Multi-provider image & LLM endpoint model list poller
 │   ├── zip.js                         # Pure-JS IEEE 802.3 CRC-32 ZIP archive generator
 │   ├── unzip.js                       # Zero-dep ZIP Central Directory & Deflate image extractor for NovelAI
+│   ├── prompt-composer/
+│   │   └── index.js                   # V5 docs indexer, specialist skills, tag retriever & deterministic V5 linter
 │   └── providers/
 │       ├── gemini.js                  # :generateContent & /interactions + Google OAuth Bearer adapter
 │       ├── openai.js                  # /images/generations, /images/edits, /responses & Org Quota adapter
-│       └── novelai.js                 # V5/V4.5 generate-image, encode-vibe, augment-image, upscale & Anlas adapter
+│       ├── novelai.js                 # V5/V4.5 generate-image, encode-vibe, augment-image, upscale & Anlas adapter
+│       └── llm.js                     # Unified multi-provider LLM client (10 presets + conditional routing toggles)
 ├── shared/
-│   ├── models.js                      # Isomorphic model registry (incl. 2 legacy gateway-specific IDs) + OpenAI 16px & NovelAI 64px solvers
+│   ├── models.js                      # Isomorphic model registry, LLM presets & OpenAI 16px / NovelAI 64px solvers
+│   ├── novelai-presets.js             # Canonical NovelAI V5/V4.5 UC presets, quality tags & prompt helpers
+│   ├── image-metadata.js              # Zero-dep PNG/WebP/JPEG + NovelAI stealth alpha, A1111 & ComfyUI parser
+│   ├── tag-catalog.js                 # Searchable 457-tag Danbooru/Gelbooru catalog, V5 renames & pitfalls
 │   ├── anlas.js                       # NovelAI V5/V4.5 Anlas cost estimator & Opus/Tablet tier capacity calculator
 │   └── naming.js                      # Isomorphic download filename macro formatter & date grouping helpers
 └── tests/
-    └── router.test.js                 # End-to-end routing, dimension solver, vault, Anlas, macro & ZIP tests
+    ├── router.test.js                 # Routing, dimension solver, vault, Anlas, macro & ZIP tests
+    ├── step2-vault-polling-llm.test.js # Vault v2 migration, branch auto-binding, model polling & LLM routing tests
+    ├── step3-novelai-params.test.js   # CFG 0.1 precision, dropdowns, seed/rescale & spatial pin coordinate tests
+    ├── step4-metadata-parser.test.js  # PNG tEXt/iTXt, NovelAI stealth alpha, WebP EXIF/XMP, A1111 & ComfyUI tests
+    └── step5-prompt-composer-and-v5-presets.test.js # V5 UC/Quality presets, Medium guards, composer & linter tests
 ```
 
 ---
@@ -257,6 +304,6 @@ flowchart LR
 ## Security Notes for Self-Hosting
 
 Aperture is designed as a single-user local or private-network studio:
-- **Encrypted Server Key Vault (`server/vault.js`)**: Saved custom endpoint API keys are encrypted at rest with `AES-256-GCM` in `data/endpoints.vault.json` using `STUDIO_VAULT_SECRET` or an owner-only (`0600`) `.vault.key`. Neither raw saved keys nor ciphertexts are ever returned to browser storage or API responses.
+- **Encrypted Server Key Vault (`server/vault.js`)**: Saved custom image endpoint and LLM connection API keys are encrypted at rest with `AES-256-GCM` in `data/endpoints.vault.json` using `STUDIO_VAULT_SECRET` or an owner-only (`0600`) `.vault.key`. Neither raw saved keys nor ciphertexts are ever returned to browser storage or API responses.
 - History endpoints (`/api/history`, `/api/images/:filename`, `DELETE /api/history`) do not enforce multi-tenant user authentication.
-- **Custom API Endpoint** mode forwards requests from the server to the user-specified HTTP/HTTPS base URL so local proxies and enterprise gateways work without browser CORS errors. Do not expose an unauthenticated instance directly to the public internet; keep `BIND_HOST=127.0.0.1` (default) or place the container behind an authenticated reverse proxy (e.g., Caddy, Nginx, Cloudflare Access, or Tailscale).
+- **Custom API Endpoint**, **Model Polling**, and **LLM Composer** modes forward requests from the server to the user-specified HTTP/HTTPS base URL so local proxies and gateways work without browser CORS errors. Do not expose an unauthenticated instance directly to the public internet; keep `BIND_HOST=127.0.0.1` (default) or place the container behind an authenticated reverse proxy (e.g., Caddy, Nginx, Cloudflare Access, or Tailscale).

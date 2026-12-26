@@ -1,0 +1,783 @@
+/**
+ * Aperture AI Image Studio — Verified Danbooru & Gelbooru Tag Wiki Catalog
+ * Shared by Backend Prompt Composer (server/) and Frontend Tag Wiki Browser (public/).
+ *
+ * All tags are canonical SFW general tags formatted lowercase & space-separated
+ * (matching Danbooru/Gelbooru conventions and NovelAI Diffusion V5 renames).
+ */
+
+export const TAG_CATALOG_META = {
+  version: "1.0.0",
+  sources: ["danbooru", "gelbooru", "novelai-v5-docs"],
+  convention: "lowercase space-separated canonical SFW general tags",
+  naiV5Renames: {
+    v: "peace sign",
+    "double v": "double peace",
+    "|_|": "bar eyes",
+    "\\||/": "open \\m/",
+    ":|": "neutral face",
+    ";|": "neutral face",
+    "<|> <|>": "neco-arc eyes",
+    "eyepatch bikini": "square bikini",
+    "tachi-e": "character image",
+  },
+  pitfalls: [
+    { avoid: "detailed background", use: "scenery / loaded interior / complex exterior", reason: "Deprecated/ambiguous on Danbooru; still works as an off-file NAI tag, but naming concrete fixtures works better." },
+    { avoid: "multicolored background", use: "colorful background / gradient background / two-tone background", reason: "Deprecated on Danbooru and Gelbooru." },
+    { avoid: "glare", use: "lens flare / bloom / overexposure", reason: "Aliases to 'glaring' (angry facial expression), not lighting." },
+    { avoid: "rim light", use: "backlighting", reason: "Not a canonical Danbooru tag; 'backlighting' is the canonical tag." },
+    { avoid: "volumetric lighting", use: "light rays / sunbeam", reason: "Not a canonical Danbooru tag." },
+    { avoid: "wink", use: "one eye closed (+ smile / ;))", reason: "Aliases to 'one eye closed' on Danbooru." },
+    { avoid: "looking away", use: "averting eyes / looking to the side", reason: "Deprecated on Danbooru as ambiguous." },
+    { avoid: "blush (for makeup)", use: "rouge (makeup)", reason: "'blush' is emotional cheek flush; 'rouge (makeup)' is cosmetic cheek blush." },
+    { avoid: "dimples", use: "dimple", reason: "Plural 'dimples' is ambiguous on Danbooru (includes lower-back dimples)." },
+    { avoid: "french braid", use: "crown braid / half up braid / braided bangs", reason: "Deprecated on Danbooru in favor of specific braid placement tags." },
+    { avoid: "twin tails", use: "twintails", reason: "Canonical booru spelling is one word." },
+    { avoid: "windswept hair", use: "floating hair + wind", reason: "Non-canonical tag; 'hair blowing' aliases to 'floating hair'." },
+    { avoid: "cel shading", use: "anime coloring (2D) / cel rendering (3D)", reason: "Deprecated on Danbooru; avoid 'anime screenshot' on NAI V5." },
+    { avoid: "lineless", use: "no lineart", reason: "Aliases to 'no lineart' on Danbooru (use 'no lineart' outside Furry mode)." },
+    { avoid: "crouching", use: "squatting", reason: "Aliases to 'squatting' on Danbooru." },
+    { avoid: "hands on hips / akimbo", use: "hands on own hips", reason: "Canonical tag specifies 'own'." },
+    { avoid: "looking over shoulder", use: "looking back", reason: "Aliases to 'looking back'." },
+    { avoid: "vignette", use: "vignetting", reason: "Canonical Danbooru spelling is 'vignetting'." },
+    { avoid: "bird's-eye view / worm's-eye view", use: "bird's eye view / worm's eye view", reason: "Canonical Danbooru tags have no hyphen." },
+    { avoid: "mage", use: "witch / wizard / magician", reason: "Deprecated (0 posts) on Danbooru." },
+    { avoid: "pirate / scholar", use: "pirate costume / librarian / alchemist", reason: "'pirate' and 'scholar' do not exist on Danbooru." },
+    { avoid: "tall / athletic / slender", use: "tall female / tall male / toned / skinny", reason: "Deprecated or missing on Danbooru." },
+    { avoid: "white skin / black skin (for natural skin)", use: "pale skin / dark skin / very dark skin", reason: "'white skin' and 'black skin' are unnatural 'colored skin' tags on Danbooru." },
+    { avoid: "elf ears", use: "pointy ears", reason: "Aliases to both 'pointy ears' and 'elf', importing elf style baggage." },
+    { avoid: "v / double v / :| / tachi-e", use: "peace sign / double peace / neutral face / character image", reason: "NovelAI V5 official tag renames (pipes break prompt syntax)." },
+  ],
+};
+
+export const TAG_CATEGORIES = [
+  // ─── GROUP 1: ENVIRONMENTS, BACKGROUNDS, SKY & LIGHTING ────────────────
+  {
+    id: "backgrounds",
+    group: "Environments & Lighting",
+    name: "Backgrounds & Backdrop Styles",
+    keywords: ["background", "backdrop", "simple", "white", "black", "transparent", "gradient", "bokeh", "blur", "pattern", "scenery", "abstract"],
+    tags: [
+      { tag: "simple background", desc: "Empty, featureless void or minimal backdrop with no identifiable setting", source: "both", note: "Pairs with solid color tags; contrasts with scenery/indoors/outdoors." },
+      { tag: "white background", desc: "Completely or predominantly white backdrop", source: "both", note: "Often paired with simple background; distinct from transparent background." },
+      { tag: "black background", desc: "Solid or predominantly black backdrop for high-contrast isolation", source: "both", note: "Pairs well with dark background and glowing effects." },
+      { tag: "transparent background", desc: "Alpha-channel cutout with no rendered backdrop", source: "both", note: "Useful for character sprites; NAI V5 supports native straight RGBA." },
+      { tag: "gradient background", desc: "Smooth color transition across the backdrop", source: "both", note: "Replaces deprecated multicolored background for blended tones." },
+      { tag: "radial gradient background", desc: "Circular gradient radiating outward from a focal center", source: "danbooru", note: "Subtype of gradient background for spotlight-like framing." },
+      { tag: "two-tone background", desc: "Backdrop split or composed of two distinct colors", source: "both" },
+      { tag: "colorful background", desc: "Vibrant, multi-hue backdrop with rich color variety", source: "both", note: "Canonical replacement for deprecated multicolored background." },
+      { tag: "abstract background", desc: "Non-representational shapes, swirls, or painterly color fields", source: "both" },
+      { tag: "blurry background", desc: "Softly defocused background separating foreground subject", source: "both", note: "Pairs naturally with depth of field and bokeh." },
+      { tag: "bokeh", desc: "Out-of-focus circular light orbs scattered in the background", source: "both", note: "Implicates depth of field; distinct from lens flare." },
+      { tag: "depth of field", desc: "Shallow camera focus keeping subject sharp and background blurred", source: "both" },
+      { tag: "scenery", desc: "Rich, detailed environment or landscape given prominent compositional weight", source: "both", note: "Alias: scenic. Canonical Danbooru alternative to deprecated detailed background." },
+      { tag: "patterned background", desc: "Repeating geometric or decorative wallpaper-style backdrop", source: "both" },
+      { tag: "striped background", desc: "Parallel horizontal, vertical, or diagonal bands across the backdrop", source: "both", note: "Variants: vertical-striped background, diagonal-striped background." },
+      { tag: "checkered background", desc: "Alternating grid of contrasting squares", source: "both" },
+      { tag: "polka dot background", desc: "Regularly spaced circular dots across the backdrop", source: "both", note: "Distinct from dotted background." },
+      { tag: "halftone background", desc: "Manga/comic-style Ben-Day dot screen gradient backdrop", source: "both" },
+      { tag: "floral background", desc: "Decorative flowers or botanical motifs filling the backdrop", source: "both", note: "Variant: rose background." },
+      { tag: "sparkle background", desc: "Decorative glints and shimmering stars across the backdrop", source: "both", note: "Distinct from starry sky background and star symbol background." },
+      { tag: "watercolor background", desc: "Soft, bleeding watercolor wash texture behind the subject", source: "both", note: "Pairs well with paper background." },
+      { tag: "dark background", desc: "Low-key, shadowed, or dim backdrop emphasizing bright subjects", source: "both", note: "Contrasts with bright background." },
+    ],
+  },
+  {
+    id: "indoor_locations",
+    group: "Environments & Lighting",
+    name: "Indoor Locations & Architecture",
+    keywords: ["indoors", "interior", "room", "bedroom", "kitchen", "classroom", "school", "library", "cafe", "bar", "castle", "dungeon", "church", "shrine", "cyberpunk", "sci-fi", "spaceship", "tatami", "office", "lab"],
+    tags: [
+      { tag: "indoors", desc: "General tag placing the scene inside an enclosed structure", source: "both" },
+      { tag: "loaded interior", desc: "Indoor room densely packed with intricate props and visual detail", source: "danbooru", note: "Outdoor equivalent is complex exterior." },
+      { tag: "bedroom", desc: "Private sleeping room with bed, pillows, and personal furnishings", source: "both", note: "Variants: hotel room, messy room, otaku room." },
+      { tag: "living room", desc: "Domestic lounge area with sofa, table, and home decor", source: "both" },
+      { tag: "kitchen", desc: "Cooking space with counters, stove, sink, and utensils", source: "both" },
+      { tag: "classroom", desc: "School instructional room with desks, chalkboard, and tall windows", source: "both", note: "Pairs well with sunset and sunbeam." },
+      { tag: "hallway", desc: "Interior corridor with doors, lockers, or receding perspective", source: "both" },
+      { tag: "library", desc: "Room lined with tall bookshelves, reading tables, and stacked books", source: "both" },
+      { tag: "cafe", desc: "Coffee shop interior with tables, counter, cups, and warm lighting", source: "both", note: "Variants: maid cafe, cat cafe, restaurant, bakery." },
+      { tag: "bar (place)", desc: "Dimly lit drinking establishment with counter, stools, and bottles", source: "both", note: "Parenthetical disambiguation required; variants: izakaya, tavern." },
+      { tag: "office", desc: "Workplace interior with desks, monitors, chairs, and blinds", source: "both", note: "Variants: cubicle, staff room." },
+      { tag: "laboratory", desc: "Scientific or sci-fi research room with glassware, terminals, or pods", source: "both" },
+      { tag: "spacecraft interior", desc: "Futuristic spaceship corridor, bridge, or cabin with metal panels", source: "both", note: "Related: cockpit, space station." },
+      { tag: "cyberpunk", desc: "High-tech, low-life sci-fi aesthetic with dense wires, screens, and neon", source: "both" },
+      { tag: "hologram", desc: "Glowing translucent 3D projection floating inside a sci-fi space", source: "both", note: "Distinct from character tag holo." },
+      { tag: "castle", desc: "Grand medieval or fantasy stone fortress and interior halls", source: "both", note: "Pairs with fantasy, medieval, chandelier." },
+      { tag: "throne room", desc: "Regal castle chamber centered around a ruler's throne", source: "danbooru" },
+      { tag: "dungeon", desc: "Dark stone subterranean chamber, crypt, or medieval prison", source: "both", note: "Variant: prison cell." },
+      { tag: "church", desc: "Christian house of worship with pews, altar, and vaulted arches", source: "both", note: "Variant: cathedral; pairs with stained glass." },
+      { tag: "stained glass", desc: "Multicolored leaded glass windows casting jewel-toned light", source: "both", note: "Use stained glass (medium) only for actual stained glass artwork." },
+      { tag: "shrine", desc: "Traditional Japanese Shinto sanctuary with wooden architecture", source: "both", note: "Pairs with torii; use temple for Buddhist structures." },
+      { tag: "tatami", desc: "Woven straw floor mats characteristic of traditional Japanese rooms", source: "both", note: "Pairs with washitsu, shouji, and fusuma." },
+    ],
+  },
+  {
+    id: "outdoor_environments",
+    group: "Environments & Lighting",
+    name: "Outdoor Environments & Biomes",
+    keywords: ["outdoors", "landscape", "city", "street", "alley", "rooftop", "bridge", "ruins", "forest", "meadow", "mountain", "beach", "ocean", "sea", "desert", "garden", "train", "station", "torii", "space", "underwater", "fantasy"],
+    tags: [
+      { tag: "outdoors", desc: "General tag placing the scene in an open-air exterior environment", source: "both" },
+      { tag: "landscape", desc: "Broad scenic view of natural terrain and horizon", source: "both", note: "Pairs with scenery, wide shot, and atmospheric perspective." },
+      { tag: "cityscape", desc: "Expansive view of urban buildings, towers, and skyline", source: "both", note: "Related: city, skyline, skyscraper, urban." },
+      { tag: "street", desc: "Paved urban or town thoroughfare lined with shops and buildings", source: "both", note: "Pairs with sidewalk, crosswalk, lamppost, neon lights." },
+      { tag: "alley", desc: "Narrow urban passageway between buildings", source: "both" },
+      { tag: "rooftop", desc: "Flat or fenced top of a building overlooking a town or school", source: "both", note: "Use on roof when a character is explicitly standing/sitting on a roof." },
+      { tag: "bridge", desc: "Structure spanning a river, chasm, or road", source: "both", note: "Variants: wooden bridge, rope bridge." },
+      { tag: "ruins", desc: "Crumbled, weathered, or overgrown remnants of ancient structures", source: "both" },
+      { tag: "complex exterior", desc: "Densely detailed outdoor scene packed with intricate architecture or clutter", source: "danbooru", note: "Outdoor counterpart to loaded interior." },
+      { tag: "forest", desc: "Dense woodland filled with tall trees, foliage, and undergrowth", source: "both", note: "Variants: bamboo forest, jungle; pairs with dappled sunlight." },
+      { tag: "meadow", desc: "Open grassy field dotted with wildflowers", source: "both", note: "Related: grasslands, flower field, field." },
+      { tag: "mountain", desc: "Towering peaks, ridges, or alpine slopes in the background", source: "both", note: "Related: volcano, cliff, canyon." },
+      { tag: "beach", desc: "Sandy coastline meeting waves and open water", source: "both", note: "Related: shore, pier, island." },
+      { tag: "ocean", desc: "Vast expanse of open sea and rolling waves", source: "both", note: "Related: seascape, underwater, lake, river, waterfall." },
+      { tag: "desert", desc: "Arid expanse of sand dunes, rock formations, and dry heat", source: "both", note: "Variants: oasis, wasteland, mesa." },
+      { tag: "garden", desc: "Cultivated outdoor space with manicured plants, paths, and blooms", source: "both", note: "Pairs with gazebo, fountain, park." },
+      { tag: "train station", desc: "Railway hub with tracks, platforms, and overhead wires", source: "both", note: "Variants: train station platform, railroad crossing, subway station." },
+      { tag: "torii", desc: "Iconic vermilion or stone Shinto gateway arch", source: "both", note: "Aliases: torii gate, shrine gate." },
+      { tag: "amusement park", desc: "Theme park setting with rides, lights, and festive stalls", source: "both", note: "Pairs with ferris wheel, carousel, roller coaster." },
+      { tag: "floating island", desc: "Fantastical landmass suspended in mid-air among clouds", source: "both", note: "Related: floating castle, floating city, above clouds." },
+      { tag: "underwater", desc: "Submerged aquatic environment with floating bubbles and light shafts", source: "both", note: "Pairs with caustics, seafloor, underwater city." },
+      { tag: "space", desc: "Outer space backdrop with stars, planets, and cosmic emptiness", source: "both", note: "Pairs with planet, in orbit, space station, asteroid." },
+      { tag: "nebula", desc: "Luminous clouds of colorful interstellar gas and dust in space", source: "both", note: "Pairs with galaxy, milky way, starry sky." },
+    ],
+  },
+  {
+    id: "time_sky_weather",
+    group: "Environments & Lighting",
+    name: "Time of Day, Sky & Weather",
+    keywords: ["day", "morning", "sunrise", "sunset", "golden hour", "twilight", "night", "sky", "clouds", "overcast", "stars", "milky way", "aurora", "rain", "storm", "snow", "fog", "mist", "wind", "sakura", "petals"],
+    tags: [
+      { tag: "day", desc: "Bright daytime illumination with open daylight sky", source: "both" },
+      { tag: "morning", desc: "Fresh early-day light with cool-to-warm tones", source: "both", note: "Pairs with dawn and sunrise." },
+      { tag: "sunrise", desc: "Sun rising over the horizon with pale gold and pink sky", source: "both", note: "Use sunset if hues are strongly orange/red and ambiguous." },
+      { tag: "golden hour", desc: "Soft, warm, deeply amber sunlight just after sunrise or before sunset", source: "danbooru", note: "Pairs with orange sky and backlighting." },
+      { tag: "sunset", desc: "Sun descending at the horizon with vivid orange and red skies", source: "both", note: "Use dusk if the sun is no longer visible." },
+      { tag: "twilight", desc: "Transitional blue-violet sky between sunset/dusk or dawn/sunrise", source: "both" },
+      { tag: "night", desc: "Dark nocturnal setting with black or deep navy sky", source: "both" },
+      { tag: "blue sky", desc: "Bright azure daytime sky", source: "both", note: "Implicates sky (alias: sky background)." },
+      { tag: "cloudy sky", desc: "Sky with prominent cumulus or scattered cloud formations", source: "both", note: "Use overcast for 100% solid cloud cover." },
+      { tag: "overcast", desc: "Sky completely blanketed in flat grey clouds with diffused light", source: "both", note: "Implicates sky; pairs with grey sky and rain." },
+      { tag: "gradient sky", desc: "Smooth multi-hue transition across the sky", source: "both" },
+      { tag: "starry sky", desc: "Night sky prominently filled with dense, twinkling stars", source: "both", note: "Use star (sky) if stars are minor." },
+      { tag: "milky way", desc: "Luminous hazy galactic band arching across a clear night sky", source: "both", note: "Use galaxy for external/sci-fi galaxies." },
+      { tag: "aurora", desc: "Shimmering curtains of green, violet, or teal polar lights in the night sky", source: "both", note: "Aliases: aurora borealis, northern lights." },
+      { tag: "rain", desc: "Falling raindrops with wet surfaces and atmospheric streaks", source: "both", note: "Alias: raining. Related: puddle, wet, after rain." },
+      { tag: "storm", desc: "Severe weather with dark clouds, heavy wind, rain, and lightning", source: "both", note: "Pairs with lightning, grey sky, typhoon." },
+      { tag: "snow", desc: "Accumulated white snow blanketing the ground, roofs, and trees", source: "both", note: "Distinct from snowing (actively falling snow)." },
+      { tag: "snowing", desc: "Active snowfall with drifting white flakes in the air", source: "both", note: "Pair with snow for both falling flakes and snow-covered terrain." },
+      { tag: "fog", desc: "Low-lying mist reducing visibility and softening distant silhouettes", source: "both", note: "Alias: mist. Related: haze, atmospheric perspective." },
+      { tag: "wind", desc: "Visible air movement sweeping hair, clothes, grass, or debris", source: "both", note: "Alias: windy. Related: wind lift." },
+      { tag: "cherry blossoms", desc: "Pink sakura flowers and blooming branches evocative of spring", source: "both", note: "Aliases: cherry blossom, sakura blossoms." },
+      { tag: "falling petals", desc: "Detached flower petals drifting through the air", source: "both", note: "Variants: falling leaves, falling feathers." },
+    ],
+  },
+  {
+    id: "lighting_atmosphere",
+    group: "Environments & Lighting",
+    name: "Lighting, Shading & Atmosphere",
+    keywords: ["lighting", "light", "backlight", "rim", "shadow", "dark", "dim", "sunlight", "moonlight", "rays", "sunbeam", "spotlight", "lens flare", "bloom", "neon", "glow", "particles", "caustics", "silhouette", "chiaroscuro"],
+    tags: [
+      { tag: "backlighting", desc: "Strong light behind the subject creating a glowing rim-lit outline", source: "both", note: "Canonical Danbooru tag for rim light (rim_light does not exist)." },
+      { tag: "sidelighting", desc: "Directional light from left or right carving strong half-lit form", source: "both" },
+      { tag: "overlighting", desc: "Overhead light casting downward shadows across face and torso", source: "both", note: "Distinct from spotlight." },
+      { tag: "underlighting", desc: "Upward light from below creating dramatic or ominous shadows", source: "both" },
+      { tag: "chiaroscuro", desc: "High-contrast interplay of deep darkness and sharp illuminated areas", source: "danbooru" },
+      { tag: "dim lighting", desc: "Low-intensity, moody ambient illumination", source: "both" },
+      { tag: "sunlight", desc: "Direct, crisp natural illumination from the sun", source: "both" },
+      { tag: "moonlight", desc: "Cool, silvery nocturnal illumination from the moon", source: "both" },
+      { tag: "light rays", desc: "Visible volumetric shafts of light cutting through air, clouds, or windows", source: "both", note: "Canonical Danbooru equivalent to volumetric lighting." },
+      { tag: "sunbeam", desc: "Daytime crepuscular light shafts streaming through clouds or gaps", source: "both", note: "Aliases: god rays, crepuscular rays, light shaft." },
+      { tag: "dappled sunlight", desc: "Leaf-filtered patches of warm light and shadow beneath trees", source: "both", note: "Variant: dappled moonlight." },
+      { tag: "window shadow", desc: "Geometric light-and-shadow panes cast indoors by a window frame", source: "both" },
+      { tag: "crack of light", desc: "Narrow sliver of bright light piercing a dark room", source: "danbooru" },
+      { tag: "spotlight", desc: "Focused cone or circular pool of light isolating a subject", source: "both" },
+      { tag: "lens flare", desc: "Optical streaks, halos, and polygonal artifacts from intense light", source: "both", note: "Use instead of glare (glare aliases to glaring, an angry expression)." },
+      { tag: "bloom", desc: "Soft luminous glow bleeding outward from bright highlights", source: "both" },
+      { tag: "neon lights", desc: "Vibrant colored glowing gas/LED tubes and urban signage", source: "both" },
+      { tag: "glowing", desc: "Subject or object radiating unnatural or magical light", source: "both", note: "Alias: glow." },
+      { tag: "light particles", desc: "Tiny luminous dust motes or embers floating in illuminated air", source: "both", note: "Aliases: dust particles, glowing motes." },
+      { tag: "caustics", desc: "Rippling refracted light patterns projected through water or glass", source: "danbooru" },
+      { tag: "subsurface scattering", desc: "Warm translucent light glowing through thin solid edges (skin, ears, petals)", source: "danbooru" },
+      { tag: "silhouette", desc: "Subject rendered as a dark solid shape against a brighter backdrop", source: "both" },
+    ],
+  },
+
+  // ─── GROUP 2: POSES, ACTIONS, CAMERA & COMPOSITION ─────────────────────
+  {
+    id: "body_postures",
+    group: "Poses & Composition",
+    name: "Body Postures & Full-Body Poses",
+    keywords: ["pose", "posture", "standing", "sitting", "kneeling", "squatting", "crouch", "lying", "leaning", "floating", "flying", "jumping", "dynamic", "contrapposto"],
+    tags: [
+      { tag: "standing", desc: "Character upright on both feet.", source: "both", note: "Mutually exclusive with sitting, lying, kneeling, squatting." },
+      { tag: "sitting", desc: "Character seated on a surface, chair, or ground.", source: "both", note: "Combine with seiza, wariza, crossed legs, or reclining." },
+      { tag: "kneeling", desc: "Character resting on both knees on the ground.", source: "both", note: "Distinct from on one knee and squatting." },
+      { tag: "on one knee", desc: "Character kneeling with one knee down and the other bent upright.", source: "both" },
+      { tag: "squatting", desc: "Crouching low with knees bent and hips off the ground.", source: "both", note: "Aliases: crouching, crouch, squat. Prefer squatting over crouching." },
+      { tag: "lying", desc: "Character reclined horizontally on a surface.", source: "both", note: "Pair with on back, on side, or on stomach." },
+      { tag: "on back", desc: "Lying supine facing upward.", source: "both" },
+      { tag: "on side", desc: "Lying sideways on one hip and shoulder.", source: "both" },
+      { tag: "on stomach", desc: "Lying prone facing downward.", source: "both" },
+      { tag: "reclining", desc: "Leaning back in a relaxed seated or semi-lying posture.", source: "both" },
+      { tag: "seiza", desc: "Traditional Japanese formal kneeling with legs folded underneath.", source: "both" },
+      { tag: "wariza", desc: "Sitting on the floor with legs folded to the sides (W-sitting).", source: "both" },
+      { tag: "leaning forward", desc: "Torso angled toward the front or viewer.", source: "both" },
+      { tag: "leaning back", desc: "Torso angled backward for relaxation or dramatic recoil.", source: "both" },
+      { tag: "contrapposto", desc: "Classical standing pose with weight shifted onto one leg and angled hips/shoulders.", source: "danbooru", note: "Prevents stiff symmetrical standing poses." },
+      { tag: "midair", desc: "Character suspended off the ground in the air.", source: "both" },
+      { tag: "floating", desc: "Character hovering weightlessly in midair or water.", source: "both" },
+      { tag: "flying", desc: "Character propelling through the air with wings, magic, or gear.", source: "both" },
+      { tag: "jumping", desc: "Character leaping upward or forward off the ground.", source: "both" },
+      { tag: "dynamic pose", desc: "Dramatic, off-balance, action-packed full-body posture conveying motion.", source: "danbooru" },
+      { tag: "back-to-back", desc: "Two characters standing or sitting with their backs touching or facing each other.", source: "both", note: "Multi-character tag (2+ characters)." },
+      { tag: "side-by-side", desc: "Two or more characters positioned directly next to each other.", source: "both", note: "Multi-character tag; avoids lineup pose from 'lining up'." },
+    ],
+  },
+  {
+    id: "arm_hand_head_gestures",
+    group: "Poses & Composition",
+    name: "Arm, Hand & Head Gestures",
+    keywords: ["hand", "hands", "arm", "arms", "gesture", "wave", "waving", "point", "pointing", "peace", "fist", "holding", "salute", "shush", "heart", "head tilt", "looking back"],
+    tags: [
+      { tag: "crossed arms", desc: "Both arms folded across the chest.", source: "both" },
+      { tag: "arms behind back", desc: "Both arms held behind the torso.", source: "both", note: "Singular variant: arm behind back." },
+      { tag: "arms behind head", desc: "Both arms raised with hands tucked behind the head.", source: "both", note: "Singular variant: arm behind head." },
+      { tag: "arms up", desc: "Both arms raised upward.", source: "both", note: "Singular variant: arm up." },
+      { tag: "hands on own hips", desc: "Both hands resting on the character's own hips (akimbo).", source: "both", note: "Aliases: hands on hips, akimbo, hands on waist." },
+      { tag: "hand on own hip", desc: "One hand resting on the character's own hip.", source: "both" },
+      { tag: "outstretched arm", desc: "Single arm extended straight outward from the body.", source: "both", note: "Plural variant: outstretched arms." },
+      { tag: "reaching", desc: "Extending hand and arm forward to grasp something.", source: "both" },
+      { tag: "reaching towards viewer", desc: "Hand and arm extended directly toward the camera/viewer.", source: "both", note: "Often pairs with foreshortening." },
+      { tag: "waving", desc: "Raised open hand moving side-to-side in greeting or farewell.", source: "both" },
+      { tag: "pointing", desc: "Extending index finger to indicate a direction or target.", source: "both", note: "Variants: pointing up, pointing forward, pointing at another." },
+      { tag: "pointing at viewer", desc: "Index finger aimed directly at the camera/viewer.", source: "both" },
+      { tag: "peace sign", desc: "Index and middle fingers raised in a V shape.", source: "both", note: "NAI V5 official rename of Danbooru/Gelbooru tag 'v'." },
+      { tag: "double peace", desc: "Both hands making the V/peace sign gesture simultaneously.", source: "both", note: "NAI V5 official rename of Danbooru/Gelbooru tag 'double v'." },
+      { tag: "clenched hand", desc: "One hand closed tightly into a fist.", source: "both", note: "Plural variant: clenched hands." },
+      { tag: "holding", desc: "Character grasping an object or prop in their hand(s).", source: "both", note: "Pair with prop tags (holding sword, holding book, holding cup)." },
+      { tag: "hand in pocket", desc: "One hand tucked into a pants, skirt, or coat pocket.", source: "both", note: "Plural variant: hands in pockets." },
+      { tag: "salute", desc: "Hand raised to the temple/brow in a formal military or casual salute.", source: "both", note: "Variant: two-finger salute." },
+      { tag: "shushing", desc: "Single index finger held vertically against the lips.", source: "both" },
+      { tag: "heart hands", desc: "Both hands curved together to form a heart shape.", source: "danbooru", note: "Two-person variant: heart hands duo." },
+      { tag: "head tilt", desc: "Head cocked sideways at an angle.", source: "both" },
+      { tag: "looking back", desc: "Character turning head or torso to gaze over their shoulder.", source: "both", note: "Aliases: looking over shoulder, turning." },
+    ],
+  },
+  {
+    id: "actions_interactions",
+    group: "Poses & Composition",
+    name: "Actions & Multi-Character Interactions",
+    keywords: ["action", "walk", "run", "fight", "battle", "magic", "spell", "read", "eat", "drink", "cook", "dance", "music", "hug", "hold hands", "carry", "piggyback", "headpat", "interaction"],
+    tags: [
+      { tag: "walking", desc: "Character mid-stride moving forward at a casual pace.", source: "both" },
+      { tag: "running", desc: "Character sprinting or jogging with bent limbs and forward lean.", source: "both" },
+      { tag: "fighting", desc: "Characters engaged in active combat or physical clash.", source: "both" },
+      { tag: "fighting stance", desc: "Ready combat posture braced to attack or defend.", source: "both" },
+      { tag: "casting spell", desc: "Character channeling or releasing magic with glowing effects or circles.", source: "danbooru", note: "Pair with magic, magic circle, or glowing." },
+      { tag: "dual wielding", desc: "Character holding and using a weapon in each hand.", source: "both" },
+      { tag: "aiming", desc: "Character sighting a ranged weapon or bow at a target.", source: "both", note: "Variant: aiming at viewer." },
+      { tag: "reading", desc: "Character looking down at an open book, scroll, or document.", source: "both" },
+      { tag: "eating", desc: "Character consuming food with utensils or hands.", source: "both" },
+      { tag: "drinking", desc: "Character sipping from a cup, glass, bottle, or straw.", source: "both" },
+      { tag: "cooking", desc: "Character preparing food with cookware or utensils.", source: "both", note: "Sub-tags: baking, stirring." },
+      { tag: "dancing", desc: "Character moving rhythmically in a dance pose or performance.", source: "both" },
+      { tag: "playing instrument", desc: "Character actively playing a musical instrument.", source: "both", note: "Pair with the specific instrument tag." },
+      { tag: "hug", desc: "Character embracing another character with arms wrapped around them.", source: "both", note: "Variants: mutual hug, waist hug, glomp." },
+      { tag: "hug from behind", desc: "One character embracing another from behind.", source: "both", note: "Multi-character tag (2+ characters)." },
+      { tag: "group hug", desc: "Three or more characters embracing together.", source: "both", note: "Multi-character tag (3+ characters)." },
+      { tag: "holding hands", desc: "Two characters clasping each other's hands.", source: "both", note: "Mostly 1-hand data; name both hands in prose for both hands clasped." },
+      { tag: "interlocked fingers", desc: "Fingers woven together while holding hands.", source: "both" },
+      { tag: "locked arms", desc: "Two characters linking arms at the elbow while standing or walking.", source: "both" },
+      { tag: "princess carry", desc: "Carrying another character cradled horizontally in both arms.", source: "both" },
+      { tag: "piggyback", desc: "Carrying another character riding on one's back.", source: "both" },
+      { tag: "headpat", desc: "Gently patting or resting a hand on another character's head.", source: "both", note: "Replaces older petting usage on Danbooru." },
+    ],
+  },
+  {
+    id: "framing_camera_angles",
+    group: "Poses & Composition",
+    name: "Framing, Crop & Camera Angles",
+    keywords: ["camera", "framing", "crop", "portrait", "close-up", "upper body", "cowboy shot", "full body", "wide", "angle", "above", "below", "behind", "side", "profile", "dutch", "fisheye", "pov", "perspective"],
+    tags: [
+      { tag: "portrait", desc: "Framing from the face through the shoulders.", source: "both", note: "Mutually exclusive with upper body, cowboy shot, feet out of frame, full body." },
+      { tag: "close-up", desc: "Tight camera framing focused closely on the face or a detail.", source: "both" },
+      { tag: "upper body", desc: "Framing from the head down through the torso/waist.", source: "both", note: "Mutually exclusive with other primary body crops." },
+      { tag: "cowboy shot", desc: "Framing from the head down to mid-thigh/above the knees.", source: "both", note: "Mutually exclusive with other primary body crops." },
+      { tag: "feet out of frame", desc: "Framing from the head down to the shins/ankles with feet cropped out.", source: "both", note: "Mutually exclusive with full body and cowboy shot." },
+      { tag: "full body", desc: "Entire character visible from head to feet within the frame.", source: "both", note: "Mutually exclusive with cropped framing tags." },
+      { tag: "lower body", desc: "Framing showing only from the waist/torso downward.", source: "both", note: "Head excluded." },
+      { tag: "wide shot", desc: "Distant camera showing the character small within a broad environment.", source: "both", note: "Use with scenery/landscape instead of non-canonical establishing shot." },
+      { tag: "very wide shot", desc: "Extremely distant camera emphasizing vast scale and scenery.", source: "danbooru" },
+      { tag: "straight-on", desc: "Camera positioned directly level in front of the subject (0 deg).", source: "both" },
+      { tag: "from above", desc: "High-angle camera looking downward at the subject.", source: "both", note: "Steeper overhead version is bird's eye view." },
+      { tag: "from below", desc: "Low-angle camera looking upward at the subject.", source: "both", note: "Steeper ground-level version is worm's eye view." },
+      { tag: "from behind", desc: "Camera positioned behind the subject showing their back.", source: "both", note: "Pair with looking back to keep face visible." },
+      { tag: "from side", desc: "Camera viewing the subject from the left or right side.", source: "both" },
+      { tag: "profile", desc: "Subject's face and head shown in strict side silhouette/view.", source: "both" },
+      { tag: "dutch angle", desc: "Camera tilted diagonally around the lens axis for tension or dynamism.", source: "both", note: "On NAI V5 often needs ~2:: weight to tilt clearly." },
+      { tag: "fisheye", desc: "Ultra-wide curved lens distortion bowing straight lines outward.", source: "both" },
+      { tag: "foreshortening", desc: "Perspective distortion making parts closer to the camera appear much larger.", source: "both" },
+      { tag: "pov", desc: "First-person perspective from the viewer's eyes.", source: "both", note: "Expects visible viewer body part (e.g., pov hands); male pov aliases here." },
+      { tag: "pov hands", desc: "First-person view showing the viewer's own hands in the foreground.", source: "both" },
+      { tag: "bird's eye view", desc: "Extreme overhead top-down camera looking straight down from high above.", source: "danbooru", note: "No hyphen in canonical tag." },
+      { tag: "worm's eye view", desc: "Extreme ground-level camera looking steeply upward.", source: "danbooru", note: "No hyphen in canonical tag." },
+    ],
+  },
+  {
+    id: "composition_layout",
+    group: "Poses & Composition",
+    name: "Composition, Perspective & Visual Layout",
+    keywords: ["composition", "layout", "comic", "manga", "4koma", "panel", "reference sheet", "turnaround", "symmetry", "blur", "speed lines", "vignette", "border", "reflection", "isometric", "negative space"],
+    tags: [
+      { tag: "depth of field", desc: "Sharp focal plane with foreground and/or background softly blurred.", source: "both" },
+      { tag: "bokeh", desc: "Soft, out-of-focus circular light orbs in the blurred background.", source: "both" },
+      { tag: "motion blur", desc: "Directional streaking blur conveying fast movement or camera pan.", source: "both" },
+      { tag: "speed lines", desc: "Parallel or radial manga lines conveying high velocity.", source: "both" },
+      { tag: "emphasis lines", desc: "Radial lines converging on a subject to heighten dramatic impact.", source: "both" },
+      { tag: "vignetting", desc: "Gradual darkening (or brightening) around the outer edges of the frame.", source: "both", note: "Canonical Danbooru spelling is vignetting (not vignette)." },
+      { tag: "border", desc: "Visible decorative or solid frame surrounding the artwork edges.", source: "both", note: "Variants: white border, ornate border, fading border." },
+      { tag: "letterboxed", desc: "Horizontal black cinematic bars at the top and bottom of the frame.", source: "both", note: "Vertical equivalent: pillarboxed." },
+      { tag: "picture frame", desc: "Artwork composed inside a physical or drawn picture frame.", source: "both" },
+      { tag: "negative space", desc: "Large, uncluttered open area around the subject for visual balance.", source: "danbooru", note: "In NAI V5, Heavy/Human Focus UC negates this; switch UC to Light or None." },
+      { tag: "silhouette", desc: "Subject rendered as a dark solid shape against a brighter background.", source: "both" },
+      { tag: "reflection", desc: "Subject or scene mirrored on water, glass, or a mirror surface.", source: "both", note: "Related: reflective floor, reflective liquid, mirror." },
+      { tag: "symmetry", desc: "Balanced mirrored visual layout across a central axis.", source: "both", note: "Variants: complete symmetry, rotational symmetry." },
+      { tag: "atmospheric perspective", desc: "Distant elements faded and desaturated by haze or air for depth.", source: "danbooru" },
+      { tag: "vanishing point", desc: "Strong linear perspective lines converging toward a single focal point.", source: "both" },
+      { tag: "isometric", desc: "Orthographic 3/4 angled diorama-style projection without vanishing points.", source: "danbooru" },
+      { tag: "split screen", desc: "Image divided into two distinct panels by a dividing line.", source: "danbooru", note: "NAI V5 also understands off-file 'split view'." },
+      { tag: "multiple views", desc: "Same character or subject depicted from several angles in one image.", source: "both", note: "Switch NAI V5 UC preset to Light or None when requesting multiple views." },
+      { tag: "comic", desc: "Sequential multi-panel narrative layout with gutters or borders.", source: "both", note: "Avoid Furry Focus UC preset which negates comic." },
+      { tag: "4koma", desc: "Vertical four-panel comic strip layout.", source: "both" },
+      { tag: "reference sheet", desc: "Character design sheet showing outfit details, angles, and callouts.", source: "both" },
+      { tag: "turnaround", desc: "Character shown from front, side, and back in consistent pose/outfit.", source: "danbooru" },
+    ],
+  },
+
+  // ─── GROUP 3: ARCHETYPES, SPECIES, ATTIRE & BODY ───────────────────────
+  {
+    id: "character_archetypes",
+    group: "Archetypes & Attire",
+    name: "Character Archetypes, Roles & Classes",
+    keywords: ["archetype", "class", "role", "knight", "paladin", "witch", "wizard", "mage", "samurai", "ninja", "miko", "maid", "butler", "idol", "detective", "pirate", "cyborg", "mecha", "angel", "demon", "vampire", "elf", "fairy", "alchemist", "punk"],
+    tags: [
+      { tag: "knight", desc: "Armored medieval or fantasy warrior serving a crown or order", source: "both", note: "Pair with armor, plate armor, or sword; dark knight also exists." },
+      { tag: "paladin", desc: "Holy knight archetype combining plate armor with sacred motifs", source: "danbooru" },
+      { tag: "witch", desc: "Female magic user, typically with pointed hat, robes, or broom", source: "both", note: "Canonical replacement for deprecated mage (female)." },
+      { tag: "wizard", desc: "Male or classic fantasy magic user with robes, hat, and staff", source: "both", note: "sorcerer aliases here; canonical replacement for deprecated mage." },
+      { tag: "samurai", desc: "Traditional Japanese warrior with katana, hakama, or Japanese armor", source: "both" },
+      { tag: "ninja", desc: "Stealthy shinobi warrior in dark fitted garb or shinobi gear", source: "both" },
+      { tag: "miko", desc: "Japanese Shinto shrine maiden in white kosode and red hakama", source: "both", note: "Canonical tag (not shrine maiden)." },
+      { tag: "maid", desc: "Domestic servant outfit with dark dress, white apron, and headdress", source: "both" },
+      { tag: "butler", desc: "Formal male attendant in tailored tailcoat, vest, and white gloves", source: "both" },
+      { tag: "idol", desc: "Pop stage performer in frilly, colorful, or coordinated stage attire", source: "both" },
+      { tag: "detective", desc: "Investigator archetype, often in trench coat, suit, or deerstalker", source: "danbooru" },
+      { tag: "pirate costume", desc: "Nautical outlaw outfit with coat, sash, eyepatch, or tricorne hat", source: "danbooru", note: "pirate/pirates do not exist on Danbooru; pair with pirate hat." },
+      { tag: "cyborg", desc: "Organic humanoid enhanced with visible cybernetic limbs or implants", source: "both", note: "Distinct from android (fully robotic)." },
+      { tag: "mecha pilot suit", desc: "Form-fitting sci-fi bodysuit worn to pilot giant mecha", source: "danbooru" },
+      { tag: "angel", desc: "Celestial being typically depicted with feathered wings and a halo", source: "both" },
+      { tag: "demon", desc: "Infernal being with horns, bat-like wings, or pointed tail", source: "both" },
+      { tag: "vampire", desc: "Pale, fanged nocturnal aristocrat or gothic undead archetype", source: "both" },
+      { tag: "elf", desc: "Fantasy humanoid with elongated pointed ears and slender build", source: "both", note: "Implicates pointy ears on Danbooru." },
+      { tag: "fairy", desc: "Diminutive or nature-attuned magical being with translucent insect-like wings", source: "both" },
+      { tag: "alchemist", desc: "Fantasy scholar-crafter associated with potions, flasks, and arcane attire", source: "danbooru", note: "Visual alternative to missing scholar tag." },
+      { tag: "librarian", desc: "Bookish intellectual role in formal/academic wear surrounded by books", source: "danbooru", note: "Use instead of non-existent scholar." },
+      { tag: "punk", desc: "Rebellious subculture style with leather, studs, spikes, and edgy hair", source: "both", note: "For goth style use goth fashion or gothic lolita." },
+    ],
+  },
+  {
+    id: "subjects_species_anatomy",
+    group: "Archetypes & Attire",
+    name: "Subject Counts, Species & Fantasy Anatomy",
+    keywords: ["1girl", "1boy", "solo", "2girls", "count", "no humans", "bishounen", "mature", "ears", "cat", "fox", "wolf", "rabbit", "pointy ears", "horns", "halo", "wings", "tail", "android"],
+    tags: [
+      { tag: "1girl", desc: "Exactly one female character present in the image", source: "both", note: "Place at start of NovelAI base prompt." },
+      { tag: "1boy", desc: "Exactly one male character present in the image", source: "both", note: "Pair with male focus when sole/primary subject." },
+      { tag: "solo", desc: "Only one character (and no named companion) in the image", source: "both", note: "Base prompt only; never put inside a multi-character box." },
+      { tag: "solo focus", desc: "Multiple characters present, but overwhelming visual focus on one", source: "danbooru" },
+      { tag: "2girls", desc: "Exactly two female characters in the image", source: "both" },
+      { tag: "2boys", desc: "Exactly two male characters in the image", source: "both" },
+      { tag: "multiple girls", desc: "Two or more female characters in the image", source: "both" },
+      { tag: "multiple others", desc: "Two or more androgynous, non-humanoid, or ungendered characters", source: "danbooru" },
+      { tag: "no humans", desc: "Scene containing only landscapes, objects, or unnamed animals", source: "both", note: "Prevents unintended human figures." },
+      { tag: "bishounen", desc: "Delicately drawn, slender, androgynously handsome young male", source: "both" },
+      { tag: "mature female", desc: "Middle-aged or visibly older adult woman", source: "both", note: "mature aliases here." },
+      { tag: "mature male", desc: "Middle-aged or visibly older adult man, often with weathered features", source: "both" },
+      { tag: "animal ears", desc: "General tag for humanoid characters with mammal ears on top of the head", source: "both", note: "Prefer over kemonomimi mode." },
+      { tag: "cat ears", desc: "Feline ears on top of a humanoid head (nekomimi)", source: "both" },
+      { tag: "fox ears", desc: "Large, pointed vulpine ears on top of a humanoid head (kitsunemimi)", source: "both" },
+      { tag: "wolf ears", desc: "Pointed, tufted lupine ears on top of a humanoid head", source: "both" },
+      { tag: "rabbit ears", desc: "Long upright or floppy leporine ears on a humanoid head", source: "both", note: "Canonical Danbooru tag (not bunny ears)." },
+      { tag: "pointy ears", desc: "Humanoid ears tapering to a sharp point (elf, demon)", source: "both", note: "Prefer over elf ears alias to avoid unwanted elf style baggage." },
+      { tag: "horns", desc: "Hard pointed projections growing from the head", source: "both", note: "Specialize with demon horns, dragon horns, antlers." },
+      { tag: "halo", desc: "Glowing or stylized ring hovering above or behind the head", source: "both", note: "Use traditional halo for a classic plain ring above head." },
+      { tag: "traditional halo", desc: "Classic simple circular ring of light hovering above the head", source: "danbooru" },
+      { tag: "angel wings", desc: "Large white or light-colored feathered wings on the back", source: "both" },
+      { tag: "demon wings", desc: "Leathery bat-like membranous wings, typically dark-colored", source: "both" },
+      { tag: "tail", desc: "Appendage protruding from the lower back of a humanoid character", source: "both" },
+      { tag: "android", desc: "Humanoid robot with a fully human-like face and synthetic body", source: "both" },
+    ],
+  },
+  {
+    id: "clothing_outfits",
+    group: "Archetypes & Attire",
+    name: "Clothing Styles & Iconic Outfits",
+    keywords: ["clothing", "outfit", "uniform", "serafuku", "blazer", "suit", "hoodie", "kimono", "yukata", "hanfu", "qipao", "lolita", "dress", "sundress", "gown", "armor", "cloak", "cape", "coat", "streetwear", "techwear", "casual", "military"],
+    tags: [
+      { tag: "serafuku", desc: "Japanese sailor-collar schoolgirl uniform with pleated skirt and ribbon", source: "both", note: "One word, no macrons; includes skirt." },
+      { tag: "school uniform", desc: "General academic uniform (blazer, serafuku, or gakuran)", source: "both" },
+      { tag: "blazer", desc: "Structured tailored jacket common in modern school and preppy outfits", source: "both" },
+      { tag: "gakuran", desc: "Traditional dark Japanese boys' school uniform with stand-up collar", source: "both" },
+      { tag: "suit", desc: "Matching tailored jacket and trousers or skirt ensemble", source: "both" },
+      { tag: "hoodie", desc: "Casual pullover or zip-up sweatshirt with an attached hood", source: "both", note: "Pair with hood up or hood down." },
+      { tag: "kimono", desc: "Traditional wrapped Japanese robe secured with a wide obi sash", source: "both" },
+      { tag: "yukata", desc: "Lightweight casual cotton summer kimono, often worn at festivals", source: "both" },
+      { tag: "hanfu", desc: "Traditional historical Chinese flowing robe and cross-collar attire", source: "both" },
+      { tag: "qipao", desc: "Fitted traditional Chinese dress with mandarin collar and side slits", source: "both" },
+      { tag: "gothic lolita", desc: "Dark Victorian-inspired Japanese lolita fashion with lace and frills", source: "both" },
+      { tag: "sundress", desc: "Informal lightweight sleeveless summer dress, often white or floral", source: "both", note: "Alias: summer dress; do not combine with skirt." },
+      { tag: "evening gown", desc: "Formal floor-length dress with elegant draping", source: "both" },
+      { tag: "armor", desc: "Protective metal or reinforced combat covering worn over the body", source: "both" },
+      { tag: "plate armor", desc: "Full or partial rigid articulated metal plates covering the body", source: "danbooru" },
+      { tag: "cloak", desc: "Sleeveless outer garment draping over whole or upper body with front opening", source: "both", note: "Distinct from cape (back-only)." },
+      { tag: "cape", desc: "Sleeveless draped garment fastened at neck/shoulders covering only the back", source: "both" },
+      { tag: "trench coat", desc: "Long double-breasted belted coat with wide lapels", source: "both" },
+      { tag: "streetwear", desc: "Contemporary urban casual fashion with oversized silhouettes and layering", source: "danbooru" },
+      { tag: "techwear", desc: "Functional futuristic urban apparel with straps, pockets, and dark tones", source: "danbooru" },
+      { tag: "casual", desc: "Everyday relaxed non-uniform clothing (t-shirts, jeans, sweaters)", source: "both" },
+      { tag: "sportswear", desc: "Athletic apparel such as track jackets, jerseys, shorts, and sneakers", source: "danbooru", note: "Use instead of deprecated athletic." },
+      { tag: "formal clothes", desc: "Dressy attire for ceremonies, galas, or business settings", source: "both" },
+      { tag: "military uniform", desc: "Structured armed-forces uniform with insignia, epaulettes, and peaked cap", source: "both" },
+    ],
+  },
+  {
+    id: "accessories_props_weapons",
+    group: "Archetypes & Attire",
+    name: "Accessories, Headwear, Props & Weapons",
+    keywords: ["accessory", "glasses", "eyewear", "sunglasses", "scarf", "choker", "ribbon", "hat", "beret", "hood", "crown", "headphones", "umbrella", "sword", "katana", "staff", "bow", "lantern", "book", "guitar", "bag", "jewelry", "gloves", "weapon"],
+    tags: [
+      { tag: "glasses", desc: "Corrective eyeglasses worn on the face", source: "both" },
+      { tag: "round eyewear", desc: "Circular-lens glasses or sunglasses", source: "danbooru" },
+      { tag: "sunglasses", desc: "Dark-tinted protective eyewear", source: "both" },
+      { tag: "scarf", desc: "Long fabric wrap worn around the neck for warmth or style", source: "both" },
+      { tag: "choker", desc: "Snug decorative band worn tightly around the neck", source: "both" },
+      { tag: "ribbon", desc: "Decorative fabric strip tied on hair, neck, or clothing", source: "both" },
+      { tag: "witch hat", desc: "Large wide-brimmed pointed hat associated with witches", source: "both" },
+      { tag: "beret", desc: "Soft, round, flat-crowned brimless cap", source: "both" },
+      { tag: "hood", desc: "Attached or detached fabric head covering", source: "both", note: "Pair with hood up or hood down." },
+      { tag: "crown", desc: "Royal metallic headpiece with peaks or jewels", source: "both" },
+      { tag: "headphones", desc: "Over-ear audio device worn on the head or around the neck", source: "both" },
+      { tag: "umbrella", desc: "Folding canopy on a handle for rain or sun shade", source: "both" },
+      { tag: "sword", desc: "Bladed melee weapon with hilt and guard", source: "both", note: "Specialize with katana, rapier, greatsword, short sword." },
+      { tag: "katana", desc: "Curved single-edged Japanese sword", source: "both" },
+      { tag: "staff", desc: "Long pole used for casting magic or melee combat", source: "both" },
+      { tag: "mage staff", desc: "Ornate magical staff topped with a crystal, ring, or arcane emblem", source: "danbooru" },
+      { tag: "bow (weapon)", desc: "Curved archery weapon for firing arrows", source: "both", note: "(weapon) disambiguation required." },
+      { tag: "lantern", desc: "Portable enclosed light source carried by hand or hung", source: "both", note: "Singular canonical form (lanterns aliases here)." },
+      { tag: "book", desc: "Bound volume of pages held, read, or stacked", source: "both", note: "Singular canonical form (books aliases here)." },
+      { tag: "guitar", desc: "Six-stringed acoustic or electric plucked musical instrument", source: "both" },
+      { tag: "backpack", desc: "Two-strap bag worn on the back", source: "both" },
+      { tag: "earrings", desc: "Decorative jewelry attached to the earlobes", source: "both" },
+      { tag: "necklace", desc: "Decorative chain, beads, or pendant worn around the neck", source: "both" },
+      { tag: "gloves", desc: "Hand coverings ranging from short to elbow-length", source: "both" },
+    ],
+  },
+  {
+    id: "skin_body_proportions",
+    group: "Archetypes & Attire",
+    name: "Skin Tones & Body Proportions",
+    keywords: ["skin", "pale", "tan", "dark skin", "albino", "tall", "petite", "skinny", "slender", "toned", "muscular", "abs", "shoulders", "freckles", "scar", "tattoo", "vitiligo", "body"],
+    tags: [
+      { tag: "pale skin", desc: "Natural skin significantly lighter than average Eurasian tone", source: "both", note: "Natural tone; do not use white skin for natural fair skin." },
+      { tag: "tan", desc: "Warm sun-bronzed natural skin tone", source: "both" },
+      { tag: "dark skin", desc: "Natural brown skin darker than average Eurasian tone", source: "both" },
+      { tag: "very dark skin", desc: "Deep rich brown natural skin tone darker than dark skin", source: "danbooru", note: "Natural tone; use instead of black skin for natural skin." },
+      { tag: "albino", desc: "Natural lack of melanin with very pale skin, white hair, and pale/red eyes", source: "both" },
+      { tag: "white skin", desc: "Pure milk- or snow-white skin with zero pigment", source: "both", note: "Unnatural (colored skin); for ghosts, porcelain dolls, stylized monochrome." },
+      { tag: "black skin", desc: "Pure pitch-black skin with no brown undertone", source: "both", note: "Unnatural (colored skin); not natural dark skin." },
+      { tag: "colored skin", desc: "Umbrella tag for unnatural/fantasy skin hues", source: "danbooru", note: "Pair with blue skin, grey skin, red skin, green skin, purple skin." },
+      { tag: "tall female", desc: "Visibly tall female character relative to proportions or surroundings", source: "danbooru", note: "Canonical replacement for deprecated tall." },
+      { tag: "tall male", desc: "Visibly tall male character relative to proportions or surroundings", source: "danbooru", note: "Canonical replacement for deprecated tall." },
+      { tag: "petite", desc: "Naturally small-statured adult/developed female frame", source: "both" },
+      { tag: "skinny", desc: "Noticeably slender, low-body-fat frame", source: "both", note: "Canonical replacement for non-existent slender." },
+      { tag: "toned", desc: "Slim, fit, athletic physique with light muscle definition", source: "danbooru", note: "Canonical replacement for deprecated athletic." },
+      { tag: "muscular", desc: "Bulky, heavily built muscular physique", source: "both" },
+      { tag: "abs", desc: "Visible defined abdominal muscles", source: "both" },
+      { tag: "broad shoulders", desc: "Wide, strong upper-body shoulder frame", source: "danbooru" },
+      { tag: "freckles", desc: "Small brownish melanin spots across the face (nose/cheeks)", source: "both", note: "Use body freckles for shoulders/arms/body." },
+      { tag: "scar", desc: "Healed mark left on the skin from a wound, cut, or burn", source: "both", note: "Singular canonical form (scars aliases here)." },
+      { tag: "tattoo", desc: "Permanent ink design on the skin", source: "both", note: "Singular canonical form (tattoos aliases here)." },
+      { tag: "vitiligo", desc: "Distinct patches of lighter depigmented skin on the face or body", source: "danbooru" },
+    ],
+  },
+
+  // ─── GROUP 4: FACIAL FEATURES, EYES, HAIR & ART STYLES ─────────────────
+  {
+    id: "facial_expressions",
+    group: "Face, Hair & Art Style",
+    name: "Facial Expressions & Emotions",
+    keywords: ["expression", "emotion", "smile", "grin", "smirk", "laugh", "happy", "serious", "frown", "angry", "annoyed", "crying", "tears", "surprised", "blush", "embarrassed", "shy", "sleepy", "smug", "determined", "sad", "pensive", "pout"],
+    tags: [
+      { tag: "smile", desc: "Gentle, closed-mouth smile showing warmth or contentment", source: "both", note: "Pair with open mouth or :d for an open-mouthed smile." },
+      { tag: "light smile", desc: "Subtle, faint upward curve of the lips", source: "both" },
+      { tag: "grin", desc: "Broad, expressive smile showing teeth", source: "both" },
+      { tag: "smirk", desc: "One-sided, knowing, or slightly cocky smile", source: "both" },
+      { tag: "laughing", desc: "Openly laughing with mirth or amusement", source: "both", note: "Alias: laugh." },
+      { tag: "happy", desc: "General joyful, cheerful facial expression", source: "both" },
+      { tag: "expressionless", desc: "Blank, flat, or emotionless facial expression", source: "both", note: "NAI V5 also supports neutral face (renamed from :| / ;|)." },
+      { tag: "serious", desc: "Focused, solemn, or stern expression", source: "both" },
+      { tag: "frown", desc: "Downward-turned mouth expressing displeasure or sadness", source: "both" },
+      { tag: "angry", desc: "Visible anger with furrowed brows and tense mouth", source: "both" },
+      { tag: "annoyed", desc: "Mildly irritated or exasperated expression", source: "both" },
+      { tag: "crying", desc: "Actively shedding tears from emotion", source: "both", note: "Alias: cry." },
+      { tag: "tears", desc: "Visible teardrops welling up or running down cheeks", source: "both" },
+      { tag: "surprised", desc: "Startled expression with wide eyes and raised brows", source: "both" },
+      { tag: "blush", desc: "Natural rosy flush across the cheeks from emotion", source: "both", note: "Distinct from cosmetic rouge (makeup)." },
+      { tag: "embarrassed", desc: "Flustered, bashful expression with awkward gaze or flush", source: "both" },
+      { tag: "shy", desc: "Timid, hesitant, or modest expression", source: "both" },
+      { tag: "sleepy", desc: "Drowsy, tired look with heavy eyelids", source: "both" },
+      { tag: "smug", desc: "Self-satisfied, confident, or teasing expression", source: "both" },
+      { tag: "determined", desc: "Resolute, focused expression showing strong willpower", source: "both" },
+      { tag: "sad", desc: "Sorrowful, downcast expression", source: "both" },
+      { tag: "pensive", desc: "Quiet, thoughtful, slightly wistful expression", source: "danbooru", note: "Canonical alternative for melancholic/contemplative looks." },
+      { tag: "crazy smile", desc: "Unhinged, wide, unsettling smile", source: "both" },
+      { tag: "pout", desc: "Petulant, slightly pushed-out lips expressing mild sulking", source: "both", note: "Distinct from pursed lips." },
+    ],
+  },
+  {
+    id: "eyes_and_gaze",
+    group: "Face, Hair & Art Style",
+    name: "Eyes, Gaze & Eye Details",
+    keywords: ["eye", "eyes", "gaze", "looking", "wink", "closed eyes", "tsurime", "tareme", "jitome", "sanpaku", "heterochromia", "pupils", "eyelashes", "glowing eyes"],
+    tags: [
+      { tag: "looking at viewer", desc: "Direct eye contact aimed straight at the camera/viewer", source: "both" },
+      { tag: "averting eyes", desc: "Deliberately looking away due to shyness, guilt, or avoidance", source: "both", note: "Replaces deprecated looking away." },
+      { tag: "looking to the side", desc: "Eyes directed off to the left or right of frame", source: "both", note: "Replaces deprecated looking away for neutral sideward gaze." },
+      { tag: "looking back", desc: "Glancing back over the shoulder toward the viewer", source: "both" },
+      { tag: "looking down", desc: "Eyes cast downward", source: "both" },
+      { tag: "looking up", desc: "Eyes directed upward", source: "both" },
+      { tag: "looking afar", desc: "Gazing thoughtfully into the distance", source: "both" },
+      { tag: "sideways glance", desc: "Subtle side-eye glance without turning the head", source: "both" },
+      { tag: "half-closed eyes", desc: "Eyelids partially lowered for sleepy, smug, or calm looks", source: "both" },
+      { tag: "narrowed eyes", desc: "Eyes tightly narrowed in suspicion, anger, or focus", source: "both" },
+      { tag: "wide-eyed", desc: "Eyes opened unusually wide in shock, awe, or intensity", source: "both" },
+      { tag: "closed eyes", desc: "Both eyes completely shut", source: "both", note: "Omit eye color tags when eyes are closed." },
+      { tag: "one eye closed", desc: "Single eye closed, such as a wink or wince", source: "both", note: "Alias: wink; pair with ;) for deliberate wink." },
+      { tag: "tsurime", desc: "Sharp, slanted anime eye shape angled upward at outer corners", source: "both" },
+      { tag: "tareme", desc: "Soft, rounded anime eye shape drooping gently at outer corners", source: "both" },
+      { tag: "jitome", desc: "Flat-topped, deadpan half-lidded stare", source: "both" },
+      { tag: "sanpaku", desc: "Eyes showing visible sclera above or below the iris", source: "both" },
+      { tag: "heterochromia", desc: "Left and right eyes have different iris colors", source: "both" },
+      { tag: "gradient eyes", desc: "Smooth multi-color gradient transition inside each iris", source: "both" },
+      { tag: "slit pupils", desc: "Vertical feline or reptilian slit-shaped pupils", source: "both" },
+      { tag: "constricted pupils", desc: "Tiny pinpoint pupils indicating shock, fear, or mania", source: "both" },
+      { tag: "glowing eyes", desc: "Luminous, light-emitting irises", source: "both", note: "Human Focus UC negates glowing eyes on NAI V5." },
+      { tag: "long eyelashes", desc: "Noticeably elongated, prominent eyelashes", source: "both" },
+      { tag: "bags under eyes", desc: "Dark circles or creases beneath the lower eyelids", source: "both" },
+    ],
+  },
+  {
+    id: "face_mouth_makeup",
+    group: "Face, Hair & Art Style",
+    name: "Facial Features, Mouth & Makeup",
+    keywords: ["face", "mouth", "lips", "fang", "teeth", "tongue", "mole", "freckles", "scar", "dimple", "makeup", "lipstick", "rouge", "eyeshadow", "eyeliner", "beard", "mustache"],
+    tags: [
+      { tag: "open mouth", desc: "Mouth visibly opened for speaking, smiling, or gasping", source: "both" },
+      { tag: "parted lips", desc: "Lips slightly separated with a subtle gap", source: "both" },
+      { tag: "closed mouth", desc: "Lips fully shut", source: "both" },
+      { tag: "pursed lips", desc: "Lips pressed tightly together in disapproval or focus", source: "both" },
+      { tag: "fang", desc: "Single prominent pointed canine tooth visible", source: "both", note: "Use fangs for two canines." },
+      { tag: "sharp teeth", desc: "Entire row of pointed, shark-like teeth", source: "both" },
+      { tag: "tongue out", desc: "Tongue sticking out past the lips", source: "both" },
+      { tag: "clenched teeth", desc: "Upper and lower teeth pressed tightly together", source: "both" },
+      { tag: "mole", desc: "Small dark beauty mark on the skin", source: "both" },
+      { tag: "mole under eye", desc: "Tear mole placed just beneath the eye", source: "both" },
+      { tag: "freckles", desc: "Small brownish spots across the nose and cheeks", source: "both" },
+      { tag: "scar", desc: "Healed wound mark on the skin", source: "both" },
+      { tag: "scar on face", desc: "Visible facial scar across cheek, nose, or brow", source: "both" },
+      { tag: "dimple", desc: "Small cheek indentation, especially when smiling", source: "danbooru", note: "Singular! Plural dimples is ambiguous." },
+      { tag: "lipstick", desc: "Colored cosmetic applied to the lips", source: "both" },
+      { tag: "lipgloss", desc: "Glossy, shiny cosmetic finish on the lips", source: "both" },
+      { tag: "rouge (makeup)", desc: "Cosmetic cheek blush applied as powder, cream, or liquid", source: "both", note: "Alias: blush (makeup); distinct from emotional blush." },
+      { tag: "eyeshadow", desc: "Colored cosmetic shaded across the eyelids", source: "both" },
+      { tag: "eyeliner", desc: "Dark contour line accentuating the eyelid margins", source: "both" },
+      { tag: "mascara", desc: "Darkened, thickened eyelashes via cosmetic", source: "both" },
+      { tag: "facial hair", desc: "General hair growth on the jaw, chin, or upper lip", source: "both" },
+      { tag: "beard", desc: "Hair growing along the jaw and chin", source: "both", note: "Pair with mustache if full connected facial hair is desired." },
+      { tag: "mustache", desc: "Hair growing along the upper lip", source: "both" },
+    ],
+  },
+  {
+    id: "hair_styles_and_textures",
+    group: "Face, Hair & Art Style",
+    name: "Hair Lengths, Styles, Bangs & Textures",
+    keywords: ["hair", "hairstyle", "short", "medium", "long", "bob", "pixie", "ponytail", "twintails", "braid", "messy", "wavy", "curly", "straight", "floating", "ahoge", "bangs", "sidelocks", "gradient"],
+    tags: [
+      { tag: "short hair", desc: "Hair length not extending past the shoulders", source: "both" },
+      { tag: "medium hair", desc: "Shoulder-length hair", source: "both" },
+      { tag: "long hair", desc: "Hair extending from shoulders down to the waist", source: "both" },
+      { tag: "very long hair", desc: "Hair extending from the waist down to the feet", source: "both" },
+      { tag: "bob cut", desc: "Straight or slightly curved short cut around jaw/chin length", source: "both" },
+      { tag: "pixie cut", desc: "Very short, close-cropped layered feminine haircut", source: "both" },
+      { tag: "ponytail", desc: "Hair gathered and tied into a single tail at the back", source: "both" },
+      { tag: "high ponytail", desc: "Ponytail tied high near the crown of the head", source: "both" },
+      { tag: "twintails", desc: "Hair parted and tied into two tails on either side", source: "both", note: "Canonical is one word (not twin tails)." },
+      { tag: "single braid", desc: "Hair woven into one main braid", source: "both" },
+      { tag: "crown braid", desc: "Braid wrapped around the head like a halo/crown", source: "both", note: "Use instead of deprecated french braid." },
+      { tag: "messy hair", desc: "Tousled, unkempt, loosely disordered strands", source: "both" },
+      { tag: "wavy hair", desc: "Soft, flowing S-shaped waves throughout the hair", source: "both" },
+      { tag: "curly hair", desc: "Pronounced coils, curls, or spiral locks", source: "both" },
+      { tag: "straight hair", desc: "Smooth, sleek hair hanging straight without waves", source: "both" },
+      { tag: "floating hair", desc: "Hair billowing in the wind or suspended in midair", source: "both", note: "Use with wind instead of non-canonical windswept hair." },
+      { tag: "ahoge", desc: "Single prominent stray lock sticking up from the top of the head", source: "both" },
+      { tag: "hair intakes", desc: "Symmetrical arched vents of hair framing the forehead", source: "both" },
+      { tag: "sidelocks", desc: "Longer strands hanging down beside the face and cheeks", source: "both" },
+      { tag: "blunt bangs", desc: "Straight-across, evenly trimmed forehead fringe", source: "both" },
+      { tag: "parted bangs", desc: "Bangs split open in the center or off-center", source: "both" },
+      { tag: "swept bangs", desc: "Bangs brushed smoothly to one side across the forehead", source: "both" },
+      { tag: "hair over one eye", desc: "Long bangs or locks covering one eye", source: "both" },
+      { tag: "multicolored hair", desc: "Hair featuring two or more distinct colors", source: "both" },
+      { tag: "gradient hair", desc: "Smooth color fade from roots to tips", source: "both" },
+    ],
+  },
+  {
+    id: "art_styles_mediums_color",
+    group: "Face, Hair & Art Style",
+    name: "Art Styles, Mediums, Lineart & Color Palettes",
+    keywords: ["style", "art", "anime", "cel", "painterly", "oil", "watercolor", "ink", "sketch", "impasto", "lineart", "flat", "retro", "1990s", "concept art", "visual novel", "monochrome", "greyscale", "pastel", "muted", "colorful", "contrast", "palette"],
+    tags: [
+      { tag: "anime coloring", desc: "2D anime cel-shading with crisp, hard-edged highlights and shadows", source: "both", note: "Replaces deprecated cel shading (2D); preferred over anime screenshot on NAI V5." },
+      { tag: "cel rendering", desc: "3D graphics shaded to mimic flat 2D anime outlines and shadows", source: "both", note: "Replaces deprecated cel shading (3D)." },
+      { tag: "painterly", desc: "Digital art mimicking traditional brushwork and blended paint", source: "both" },
+      { tag: "traditional media", desc: "Artwork created with physical analog tools (paint, ink, pencil)", source: "both" },
+      { tag: "oil painting (medium)", desc: "Rich, layered oil paint texture on canvas", source: "both" },
+      { tag: "watercolor (medium)", desc: "Translucent, soft pigment washes with organic paper bleeding", source: "both" },
+      { tag: "ink (medium)", desc: "High-contrast ink linework or wash on paper", source: "both" },
+      { tag: "sketch", desc: "Loose, rough preliminary drawing with visible construction lines", source: "both" },
+      { tag: "impasto", desc: "Thickly layered paint with visible, tactile brush or knife strokes", source: "both" },
+      { tag: "lineart", desc: "Finished artwork consisting primarily of crisp outlines with no coloring", source: "both" },
+      { tag: "thick lineart", desc: "Bold, heavy outlines often associated with graphic or cartoon styles", source: "danbooru" },
+      { tag: "no lineart", desc: "Shapes defined purely by color and value without outlines", source: "both", note: "Aliases: lineless, no line-art." },
+      { tag: "flat color", desc: "Solid blocks of unshaded base color with minimal depth or gradients", source: "both" },
+      { tag: "retro artstyle", desc: "Vintage illustration aesthetic from prior decades (1920s-2000s)", source: "both" },
+      { tag: "1990s (style)", desc: "Classic 1990s anime/illustration aesthetic with cel shading and soft grain", source: "both" },
+      { tag: "concept art", desc: "Production-style design illustration conveying mood, character, or world", source: "both" },
+      { tag: "visual novel cg", desc: "Polished event-CG composition and lighting in visual novel style", source: "danbooru", note: "Official NovelAI V5 tag; crisp alternative to painterly default." },
+      { tag: "monochrome", desc: "Entire image rendered in shades of a single hue or black & white", source: "both" },
+      { tag: "greyscale", desc: "Strictly black, white, and neutral grey tones", source: "both" },
+      { tag: "pastel colors", desc: "Soft, light, low-saturation chalky or candy-toned palette", source: "both" },
+      { tag: "muted colors", desc: "Desaturated, grey-tinted subdued color palette", source: "both" },
+      { tag: "colorful", desc: "Rich, lively, multi-hue vibrant color palette", source: "both", note: "Canonical alternative to non-tag 'vibrant'." },
+      { tag: "high contrast", desc: "Strong tonal separation between deep darks and bright highlights", source: "both" },
+      { tag: "limited palette", desc: "Intentional restriction to only a small handful of colors", source: "both" },
+      { tag: "chiaroscuro", desc: "Dramatic classical light-and-shadow modeling for strong 3D volume", source: "both" },
+    ],
+  },
+];
+
+/**
+ * Returns flat list of all catalog categories with counts.
+ */
+export function listTagCategories() {
+  return TAG_CATEGORIES.map((cat) => ({
+    id: cat.id,
+    group: cat.group,
+    name: cat.name,
+    count: cat.tags.length,
+  }));
+}
+
+/**
+ * Searches tags across the entire catalog or within a single category.
+ * Deduplicates by canonical tag when searching globally.
+ */
+export function searchTagCatalog(query = "", { categoryId = "", limit = 60 } = {}) {
+  const q = String(query || "").trim().toLowerCase();
+  const categories = categoryId
+    ? TAG_CATEGORIES.filter((c) => c.id === categoryId)
+    : TAG_CATEGORIES;
+
+  const seen = new Set();
+  const matches = [];
+
+  for (const cat of categories) {
+    for (const entry of cat.tags) {
+      if (!categoryId && seen.has(entry.tag)) continue;
+
+      let score = 0;
+      if (!q) {
+        score = 1;
+      } else {
+        const tagLower = entry.tag.toLowerCase();
+        const descLower = (entry.desc || "").toLowerCase();
+        const noteLower = (entry.note || "").toLowerCase();
+        if (tagLower === q) score = 100;
+        else if (tagLower.startsWith(q)) score = 70;
+        else if (tagLower.includes(q)) score = 50;
+        else if (descLower.includes(q)) score = 25;
+        else if (noteLower.includes(q)) score = 15;
+        else if (cat.name.toLowerCase().includes(q)) score = 10;
+      }
+
+      if (score > 0) {
+        seen.add(entry.tag);
+        matches.push({
+          ...entry,
+          categoryId: cat.id,
+          categoryName: cat.name,
+          group: cat.group,
+          _score: score,
+        });
+      }
+    }
+  }
+
+  if (q) {
+    matches.sort((a, b) => b._score - a._score || a.tag.localeCompare(b.tag));
+  }
+
+  return matches.slice(0, Math.max(1, limit)).map(({ _score, ...rest }) => rest);
+}
+
+/**
+ * Selects high-relevance tag categories & verified tags for a natural-language image idea.
+ * Used by the LLM Prompt Composer to ground prompt generation without blowing token budgets.
+ */
+export function selectRelevantTagsForIdea(ideaText = "", { maxCategories = 5, tagsPerCategory = 12 } = {}) {
+  const lower = String(ideaText || "").toLowerCase();
+  const tokens = lower.split(/[^a-z0-9'-]+/).filter((w) => w.length >= 2);
+
+  const scored = TAG_CATEGORIES.map((cat) => {
+    let score = 0;
+    for (const kw of cat.keywords || []) {
+      if (lower.includes(kw)) score += 6;
+    }
+    for (const entry of cat.tags) {
+      if (lower.includes(entry.tag)) score += 10;
+      else {
+        for (const tok of tokens) {
+          if (entry.tag.includes(tok)) score += 2;
+          else if ((entry.desc || "").toLowerCase().includes(tok)) score += 1;
+        }
+      }
+    }
+    return { cat, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  const picked = scored.filter((s) => s.score > 0).slice(0, maxCategories);
+  const finalCats =
+    picked.length > 0
+      ? picked.map((s) => s.cat)
+      : TAG_CATEGORIES.filter((c) =>
+          ["framing_camera_angles", "lighting_atmosphere", "facial_expressions", "art_styles_mediums_color"].includes(c.id)
+        );
+
+  return finalCats.map((cat) => ({
+    id: cat.id,
+    name: cat.name,
+    tags: cat.tags.slice(0, tagsPerCategory).map((t) => (t.note ? `${t.tag} (${t.note})` : t.tag)),
+  }));
+}

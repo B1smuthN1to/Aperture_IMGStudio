@@ -1,6 +1,13 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { PROVIDERS, MODELS, getModelCapabilities } from "../shared/models.js";
+import {
+  PROVIDERS,
+  MODELS,
+  LLM_PROVIDER_PRESETS,
+  LLM_CUSTOM_PROTOCOLS,
+  resolveModelCapabilities,
+  getModelCapabilities,
+} from "../shared/models.js";
 import {
   DEFAULT_NAMING_TEMPLATE,
   formatDownloadFilename,
@@ -8,6 +15,19 @@ import {
 } from "../shared/naming.js";
 import { createHistoryStore } from "./db.js";
 import { createEndpointVault } from "./vault.js";
+import { pollImageEndpointModels, pollLlmConnectionModels } from "./model-poller.js";
+import { testLlmConnection } from "./providers/llm.js";
+import {
+  getComposerMetadata,
+  composePromptWithLlm,
+  lintAndFixPromptDraft,
+  inferTargetPreset,
+} from "./prompt-composer/index.js";
+import {
+  TAG_CATALOG_META,
+  TAG_CATEGORIES,
+  searchTagCatalog,
+} from "../shared/tag-catalog.js";
 import { buildZipArchive } from "./zip.js";
 import {
   generateWithOpenAi,
@@ -24,12 +44,6 @@ import {
 const ROOT_DIR = path.resolve(import.meta.dir, "..");
 const PUBLIC_DIR = path.join(ROOT_DIR, "public");
 const SHARED_DIR = path.join(ROOT_DIR, "shared");
-const DATA_DIR = process.env.STUDIO_DATA_DIR
-  ? path.resolve(process.env.STUDIO_DATA_DIR)
-  : path.join(ROOT_DIR, "data");
-
-const store = createHistoryStore(DATA_DIR);
-const vault = createEndpointVault(DATA_DIR);
 const STATIC_MIMES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -95,12 +109,21 @@ function resolveEnvToken(provider) {
   return "";
 }
 
-function resolveEffectiveRoutingAndToken(provider, rawRouting = {}) {
+function resolveEffectiveRoutingAndToken(vault, provider, rawRouting = {}) {
   const routing = { ...rawRouting };
   const clientToken = typeof routing.token === "string" ? routing.token.trim() : "";
 
-  if (routing.savedEndpointId) {
-    const saved = vault.resolveEndpointWithSecret(routing.savedEndpointId);
+  // Auto-resolve persisted branch binding when routing mode is auto (or omitted) and no explicit endpoint/direct override is given
+  let effectiveSavedId = routing.savedEndpointId || "";
+  if (!effectiveSavedId && (!routing.mode || routing.mode === "auto")) {
+    const bound = vault.getBranchBindings()?.[provider];
+    if (bound && bound !== "direct") {
+      effectiveSavedId = bound;
+    }
+  }
+
+  if (effectiveSavedId) {
+    const saved = vault.resolveEndpointWithSecret(effectiveSavedId);
     if (!saved) {
       throw new ProviderApiError({
         code: "validation_error",
@@ -182,7 +205,15 @@ function isPathInside(parentDir, targetPath) {
 export function startStudioServer({
   port = Number(process.env.PORT) || 3456,
   hostname = process.env.HOST || "0.0.0.0",
+  dataDir = "",
 } = {}) {
+  const effectiveDataDir = dataDir
+    ? path.resolve(dataDir)
+    : process.env.STUDIO_DATA_DIR
+    ? path.resolve(process.env.STUDIO_DATA_DIR)
+    : path.join(ROOT_DIR, "data");
+  const store = createHistoryStore(effectiveDataDir);
+  const vault = createEndpointVault(effectiveDataDir);
   const serverStartedAt = new Date().toISOString();
   let generationsSinceStart = 0;
   let imagesGeneratedSinceStart = 0;
@@ -219,6 +250,12 @@ export function startStudioServer({
             historyCount: store.getCount(),
             categories: store.listCategories(),
             savedEndpoints: vault.listEndpoints(),
+            branchBindings: vault.getBranchBindings(),
+            directModels: vault.getDirectModels(),
+            llmConnections: vault.listLlmConnections(),
+            activeLlmConnectionId: vault.getActiveLlmConnectionId(),
+            llmPresets: LLM_PROVIDER_PRESETS,
+            llmCustomProtocols: LLM_CUSTOM_PROTOCOLS,
             vaultMode: "server-aes-256-gcm",
             serverStats: getServerStats(),
             usageSummary: store.getUsageSummary(),
@@ -245,15 +282,28 @@ export function startStudioServer({
           const tokens = body.tokens || {};
           const probeUpstream = body.probeUpstream !== false;
 
-          // Resolve tokens including any active savedEndpointId secret from the server vault
-          let savedSecret = null;
-          if (routing.savedEndpointId) {
-            savedSecret = vault.resolveEndpointWithSecret(routing.savedEndpointId);
-          }
+          // Resolve tokens per provider honoring explicit savedEndpointId or persisted branchBindings
+          const bindings = vault.getBranchBindings();
+          const resolveSecretFor = (fam) => {
+            if (routing.savedEndpointId) {
+              const explicit = vault.resolveEndpointWithSecret(routing.savedEndpointId);
+              if (explicit?.protocolFamily === fam) return explicit;
+            }
+            const boundId = bindings?.[fam];
+            if (boundId && boundId !== "direct") {
+              const bound = vault.resolveEndpointWithSecret(boundId);
+              if (bound?.protocolFamily === fam) return bound;
+            }
+            return null;
+          };
+
+          const openaiSecret = resolveSecretFor("openai");
+          const geminiSecret = resolveSecretFor("gemini");
+          const novelaiSecret = resolveSecretFor("novelai");
 
           const openaiToken =
             (typeof tokens.openaiToken === "string" && tokens.openaiToken.trim()) ||
-            (savedSecret?.protocolFamily === "openai" && savedSecret.apiKey) ||
+            openaiSecret?.apiKey ||
             (routing.mode === "custom" &&
               typeof tokens.customToken === "string" &&
               tokens.customToken.trim()) ||
@@ -263,7 +313,7 @@ export function startStudioServer({
             (process.env.OPENAI_ADMIN_KEY || "").trim();
           const geminiToken =
             (typeof tokens.geminiToken === "string" && tokens.geminiToken.trim()) ||
-            (savedSecret?.protocolFamily === "gemini" && savedSecret.apiKey) ||
+            geminiSecret?.apiKey ||
             (routing.mode === "custom" &&
               typeof tokens.customToken === "string" &&
               tokens.customToken.trim()) ||
@@ -273,21 +323,36 @@ export function startStudioServer({
             (process.env.GOOGLE_CLOUD_PROJECT || "").trim();
           const novelaiToken =
             (typeof tokens.novelaiToken === "string" && tokens.novelaiToken.trim()) ||
-            (savedSecret?.protocolFamily === "novelai" && savedSecret.apiKey) ||
+            novelaiSecret?.apiKey ||
             (routing.mode === "custom" &&
               typeof tokens.customToken === "string" &&
               tokens.customToken.trim()) ||
             (process.env.NOVELAI_API_KEY || "").trim();
 
-          const naiRouting =
-            savedSecret?.protocolFamily === "novelai"
-              ? {
-                  ...routing,
-                  mode: "custom",
-                  customEndpoint: savedSecret.baseUrl,
-                  customAuthScheme: savedSecret.authScheme,
-                }
-              : routing;
+          const openaiRouting = openaiSecret
+            ? {
+                ...routing,
+                mode: "custom",
+                customEndpoint: openaiSecret.baseUrl,
+                customAuthScheme: openaiSecret.authScheme,
+              }
+            : routing;
+          const geminiRouting = geminiSecret
+            ? {
+                ...routing,
+                mode: "custom",
+                customEndpoint: geminiSecret.baseUrl,
+                customAuthScheme: geminiSecret.authScheme,
+              }
+            : routing;
+          const naiRouting = novelaiSecret
+            ? {
+                ...routing,
+                mode: "custom",
+                customEndpoint: novelaiSecret.baseUrl,
+                customAuthScheme: novelaiSecret.authScheme,
+              }
+            : routing;
 
           let upstream = { openai: null, gemini: null, novelai: null };
           if (probeUpstream) {
@@ -295,18 +360,12 @@ export function startStudioServer({
               probeOpenAiQuota({
                 token: openaiToken,
                 adminToken: openaiAdminToken,
-                routing:
-                  savedSecret?.protocolFamily === "openai"
-                    ? { ...routing, mode: "custom", customEndpoint: savedSecret.baseUrl, customAuthScheme: savedSecret.authScheme }
-                    : routing,
+                routing: openaiRouting,
               }),
               probeGeminiQuota({
                 token: geminiToken,
                 projectId: geminiProjectId,
-                routing:
-                  savedSecret?.protocolFamily === "gemini"
-                    ? { ...routing, mode: "custom", customEndpoint: savedSecret.baseUrl, customAuthScheme: savedSecret.authScheme }
-                    : routing,
+                routing: geminiRouting,
               }),
               probeNovelAiSubscription({
                 token: novelaiToken,
@@ -339,12 +398,201 @@ export function startStudioServer({
           });
         }
 
-        // ─── SAVED CUSTOM ENDPOINTS VAULT (OPTION 1: SERVER AES-256-GCM) ──
+        // ─── SAVED CUSTOM ENDPOINTS VAULT (SERVER AES-256-GCM v2) ─────────
         if (pathname === "/api/endpoints" && req.method === "GET") {
           return jsonResponse({
             vaultMode: "server-aes-256-gcm",
             endpoints: vault.listEndpoints(),
+            branchBindings: vault.getBranchBindings(),
+            directModels: vault.getDirectModels(),
           });
+        }
+
+        if (pathname === "/api/branch-bindings" && req.method === "GET") {
+          return jsonResponse({
+            branchBindings: vault.getBranchBindings(),
+            directModels: vault.getDirectModels(),
+          });
+        }
+
+        if (pathname === "/api/branch-bindings" && req.method === "PUT") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          try {
+            const patch = body.branchBindings && typeof body.branchBindings === "object"
+              ? body.branchBindings
+              : body;
+            const branchBindings = vault.setBranchBindings(patch);
+            return jsonResponse({ ok: true, branchBindings });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: err.message || "Failed to update branch connection bindings.",
+              status: 400,
+            });
+          }
+        }
+
+        // Poll models from a direct or saved image endpoint (optionally saving results to vault)
+        if (pathname === "/api/endpoints/models" && req.method === "POST") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          const savedEp = body.endpointId
+            ? vault.resolveEndpointWithSecret(body.endpointId)
+            : null;
+          if (body.endpointId && !savedEp) {
+            throw new ProviderApiError({
+              code: "not_found",
+              message: `Saved endpoint "${body.endpointId}" not found.`,
+              status: 404,
+            });
+          }
+
+          const provider = savedEp?.protocolFamily || body.provider || "openai";
+          if (!PROVIDERS[provider]) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: `Unsupported image provider "${provider}".`,
+              status: 400,
+            });
+          }
+
+          const baseUrl = savedEp?.baseUrl || (typeof body.baseUrl === "string" ? body.baseUrl.trim() : "");
+          const authScheme = savedEp?.authScheme || body.authScheme || "auto";
+          const apiKey =
+            (typeof body.apiKey === "string" && body.apiKey.trim()) ||
+            savedEp?.apiKey ||
+            resolveEnvToken(provider);
+          const geminiProjectId =
+            (typeof body.geminiProjectId === "string" && body.geminiProjectId.trim()) ||
+            (process.env.GOOGLE_CLOUD_PROJECT || "").trim();
+
+          try {
+            const result = await pollImageEndpointModels({
+              provider,
+              baseUrl,
+              authScheme,
+              apiKey,
+              geminiProjectId,
+            });
+
+            let updatedEndpoint = null;
+            let updatedDirect = null;
+            if (body.persist !== false) {
+              if (savedEp) {
+                updatedEndpoint = vault.updateEndpointModels(savedEp.id, {
+                  polledModels: result.models,
+                  polledModelsAt: result.polledAt,
+                });
+              } else if (!baseUrl) {
+                updatedDirect = vault.updateDirectModels(provider, {
+                  polledModels: result.models,
+                  polledModelsAt: result.polledAt,
+                });
+              }
+            }
+
+            return jsonResponse({
+              ok: true,
+              provider,
+              models: result.models,
+              polledAt: result.polledAt,
+              resolvedUrl: result.resolvedUrl,
+              warning: result.warning,
+              endpoint: updatedEndpoint,
+              endpoints: vault.listEndpoints(),
+              directModels: vault.getDirectModels(),
+              updatedDirect,
+            });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "poll_failed",
+              message: err.message || "Failed to poll models from endpoint.",
+              hint: "Check your endpoint URL and API key, or add a model ID manually.",
+              status: 502,
+            });
+          }
+        }
+
+        // Patch manual/polled models on a saved image endpoint
+        if (
+          pathname.startsWith("/api/endpoints/") &&
+          pathname.endsWith("/models") &&
+          req.method === "PATCH"
+        ) {
+          const id = decodeURIComponent(
+            pathname.slice("/api/endpoints/".length, -"/models".length)
+          );
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          try {
+            const endpoint = vault.updateEndpointModels(id, body);
+            return jsonResponse({
+              ok: true,
+              endpoint,
+              endpoints: vault.listEndpoints(),
+            });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: err.message || "Failed to update endpoint models.",
+              status: 400,
+            });
+          }
+        }
+
+        // Patch manual/polled models on a direct provider branch
+        if (pathname.startsWith("/api/direct-models/") && req.method === "PATCH") {
+          const provider = decodeURIComponent(pathname.slice("/api/direct-models/".length));
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          try {
+            const direct = vault.updateDirectModels(provider, body);
+            return jsonResponse({
+              ok: true,
+              provider,
+              direct,
+              directModels: vault.getDirectModels(),
+            });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: err.message || "Failed to update direct provider models.",
+              status: 400,
+            });
+          }
         }
 
         if (pathname === "/api/endpoints" && req.method === "POST") {
@@ -415,6 +663,341 @@ export function startStudioServer({
             ok: true,
             id,
             endpoints: vault.listEndpoints(),
+            branchBindings: vault.getBranchBindings(),
+          });
+        }
+
+        // ─── LLM PROMPT COMPOSER CONNECTIONS VAULT ────────────────────────
+        if (pathname === "/api/llm/connections" && req.method === "GET") {
+          return jsonResponse({
+            connections: vault.listLlmConnections(),
+            activeLlmConnectionId: vault.getActiveLlmConnectionId(),
+            presets: LLM_PROVIDER_PRESETS,
+            customProtocols: LLM_CUSTOM_PROTOCOLS,
+          });
+        }
+
+        if (pathname === "/api/llm/connections" && req.method === "POST") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          try {
+            const connection = vault.saveLlmConnection(body);
+            return jsonResponse({
+              ok: true,
+              connection,
+              connections: vault.listLlmConnections(),
+              activeLlmConnectionId: vault.getActiveLlmConnectionId(),
+            });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: err.message || "Failed to save LLM connection.",
+              status: 400,
+            });
+          }
+        }
+
+        if (pathname === "/api/llm/active" && req.method === "PUT") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          try {
+            const activeLlmConnectionId = vault.setActiveLlmConnectionId(body.id || "");
+            return jsonResponse({ ok: true, activeLlmConnectionId });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: err.message || "Failed to set active LLM connection.",
+              status: 400,
+            });
+          }
+        }
+
+        if (pathname === "/api/llm/connections/models" && req.method === "POST") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          const savedConn = body.connectionId
+            ? vault.resolveLlmConnectionWithSecret(body.connectionId)
+            : null;
+          if (body.connectionId && !savedConn) {
+            throw new ProviderApiError({
+              code: "not_found",
+              message: `LLM connection "${body.connectionId}" not found.`,
+              status: 404,
+            });
+          }
+          const providerPreset = body.providerPreset || savedConn?.providerPreset || "openai";
+          const baseUrl =
+            (typeof body.baseUrl === "string" && body.baseUrl.trim()) ||
+            savedConn?.baseUrl ||
+            "";
+          const authScheme = body.authScheme || savedConn?.authScheme || "auto";
+          const customProtocol = body.customProtocol || savedConn?.customProtocol || "openai-chat";
+          const routingOptions =
+            body.routingOptions && typeof body.routingOptions === "object"
+              ? body.routingOptions
+              : savedConn?.routingOptions || {};
+          const apiKey =
+            (typeof body.apiKey === "string" && body.apiKey.trim()) ||
+            savedConn?.apiKey ||
+            "";
+
+          try {
+            const result = await pollLlmConnectionModels({
+              providerPreset,
+              baseUrl,
+              authScheme,
+              customProtocol,
+              routingOptions,
+              apiKey,
+            });
+            let connection = null;
+            if (savedConn && body.persist !== false) {
+              connection = vault.updateLlmConnectionModels(savedConn.id, {
+                polledModels: result.models,
+                polledModelsAt: result.polledAt,
+              });
+            }
+            return jsonResponse({
+              ok: true,
+              models: result.models,
+              polledAt: result.polledAt,
+              resolvedUrl: result.resolvedUrl,
+              warning: result.warning,
+              connection,
+              connections: vault.listLlmConnections(),
+            });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "poll_failed",
+              message: err.message || "Failed to poll models from LLM endpoint.",
+              hint: "Verify the LLM Base URL, API key, and routing toggle, or type a model ID manually.",
+              status: 502,
+            });
+          }
+        }
+
+        if (pathname === "/api/llm/connections/test" && req.method === "POST") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          const savedConn = body.connectionId
+            ? vault.resolveLlmConnectionWithSecret(body.connectionId)
+            : null;
+          if (body.connectionId && !savedConn) {
+            throw new ProviderApiError({
+              code: "not_found",
+              message: `LLM connection "${body.connectionId}" not found.`,
+              status: 404,
+            });
+          }
+          const effectiveConn = {
+            ...(savedConn || {}),
+            providerPreset: body.providerPreset || savedConn?.providerPreset || "openai",
+            baseUrl:
+              (typeof body.baseUrl === "string" && body.baseUrl.trim()) ||
+              savedConn?.baseUrl ||
+              "",
+            authScheme: body.authScheme || savedConn?.authScheme || "auto",
+            customProtocol: body.customProtocol || savedConn?.customProtocol || "openai-chat",
+            routingOptions:
+              body.routingOptions && typeof body.routingOptions === "object"
+                ? body.routingOptions
+                : savedConn?.routingOptions || {},
+            selectedModel:
+              (typeof body.selectedModel === "string" && body.selectedModel.trim()) ||
+              savedConn?.selectedModel ||
+              "",
+            apiKey:
+              (typeof body.apiKey === "string" && body.apiKey.trim()) ||
+              savedConn?.apiKey ||
+              "",
+          };
+          const testResult = await testLlmConnection(effectiveConn);
+          return jsonResponse(testResult);
+        }
+
+        if (pathname.startsWith("/api/llm/connections/") && req.method === "PUT") {
+          const id = decodeURIComponent(pathname.slice("/api/llm/connections/".length));
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          try {
+            const connection = vault.saveLlmConnection({ ...body, id });
+            return jsonResponse({
+              ok: true,
+              connection,
+              connections: vault.listLlmConnections(),
+              activeLlmConnectionId: vault.getActiveLlmConnectionId(),
+            });
+          } catch (err) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: err.message || "Failed to update LLM connection.",
+              status: 400,
+            });
+          }
+        }
+
+        if (pathname.startsWith("/api/llm/connections/") && req.method === "DELETE") {
+          const id = decodeURIComponent(pathname.slice("/api/llm/connections/".length));
+          const deleted = vault.deleteLlmConnection(id);
+          if (!deleted) {
+            return jsonResponse(
+              { error: { code: "not_found", message: "LLM connection not found.", status: 404 } },
+              404
+            );
+          }
+          return jsonResponse({
+            ok: true,
+            id,
+            connections: vault.listLlmConnections(),
+            activeLlmConnectionId: vault.getActiveLlmConnectionId(),
+          });
+        }
+
+        if (pathname === "/api/prompt-composer/skills" && req.method === "GET") {
+          return jsonResponse({
+            ok: true,
+            ...getComposerMetadata(),
+          });
+        }
+
+        if (pathname === "/api/prompt-composer/compose" && req.method === "POST") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+
+          const requestedConnId =
+            (typeof body.llmConnectionId === "string" && body.llmConnectionId.trim()) ||
+            vault.getActiveLlmConnectionId() ||
+            "";
+          const connection = requestedConnId
+            ? vault.resolveLlmConnectionWithSecret(requestedConnId)
+            : null;
+          if (!connection) {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "No active LLM Connection found for Prompt Composer.",
+              hint: "Open Settings → LLM Composer to create and activate an LLM connection.",
+              status: 400,
+            });
+          }
+
+          const composed = await composePromptWithLlm({
+            connection,
+            idea: typeof body.idea === "string" ? body.idea : "",
+            mode: typeof body.mode === "string" ? body.mode : "compile",
+            targetPreset: typeof body.targetPreset === "string" ? body.targetPreset : "",
+            depth: typeof body.depth === "string" ? body.depth : "balanced",
+            requestedSkills: Array.isArray(body.skills) ? body.skills : [],
+            autoDetectSkills: body.autoDetectSkills !== false,
+            currentState:
+              body.currentState && typeof body.currentState === "object"
+                ? body.currentState
+                : {},
+            modelOverride:
+              typeof body.modelOverride === "string" ? body.modelOverride.trim() : "",
+          });
+          return jsonResponse(composed);
+        }
+
+        if (pathname === "/api/prompt-composer/lint" && req.method === "POST") {
+          let body = {};
+          try {
+            body = (await req.json()) || {};
+          } catch {
+            throw new ProviderApiError({
+              code: "validation_error",
+              message: "Invalid JSON request body.",
+              status: 400,
+            });
+          }
+          const targetPreset =
+            typeof body.targetPreset === "string" && body.targetPreset
+              ? body.targetPreset
+              : inferTargetPreset(body.provider, body.model);
+          const linted = lintAndFixPromptDraft(
+            {
+              basePrompt: body.basePrompt ?? body.prompt ?? "",
+              negativePrompt: body.negativePrompt ?? body.uc ?? "",
+              characters: Array.isArray(body.characters) ? body.characters : [],
+              recommendedSettings:
+                body.recommendedSettings && typeof body.recommendedSettings === "object"
+                  ? body.recommendedSettings
+                  : { model: body.model, ucPreset: body.ucPreset, qualityTags: body.qualityTags },
+            },
+            { targetPreset, modelId: body.model || "" }
+          );
+          return jsonResponse({
+            ok: true,
+            targetPreset,
+            ...linted,
+          });
+        }
+
+        if (pathname === "/api/tag-catalog" && req.method === "GET") {
+          const q = url.searchParams.get("q") || "";
+          const category = url.searchParams.get("category") || "";
+          const limit = Number(url.searchParams.get("limit")) || 200;
+          const totalTags = TAG_CATEGORIES.reduce((s, c) => s + c.tags.length, 0);
+          if (q || category) {
+            return jsonResponse({
+              ok: true,
+              meta: TAG_CATALOG_META,
+              totalTags,
+              results: searchTagCatalog(q, { categoryId: category, limit }),
+            });
+          }
+          return jsonResponse({
+            ok: true,
+            meta: TAG_CATALOG_META,
+            totalTags,
+            categories: TAG_CATEGORIES,
           });
         }
 
@@ -618,7 +1201,7 @@ export function startStudioServer({
             });
           }
 
-          const resolved = resolveEffectiveRoutingAndToken("novelai", body.routing || {});
+          const resolved = resolveEffectiveRoutingAndToken(vault, "novelai", body.routing || {});
           if (resolved.mode === "custom") {
             validateCustomEndpointUrl(resolved.routing.customEndpoint);
           }
@@ -767,17 +1350,18 @@ export function startStudioServer({
             });
           }
 
-          const modelCap = MODELS.find((m) => m.id === body.model);
+          const modelCap = resolveModelCapabilities(body.model, body.provider);
           if (!modelCap) {
             throw new ProviderApiError({
               code: "validation_error",
               message: `Unsupported model "${body.model}".`,
+              hint: "Select a built-in model, poll models from your endpoint, or specify a valid provider branch for custom model IDs.",
               status: 400,
             });
           }
 
           const provider = modelCap.provider;
-          const resolved = resolveEffectiveRoutingAndToken(provider, body.routing || {});
+          const resolved = resolveEffectiveRoutingAndToken(vault, provider, body.routing || {});
           const { mode, routing, token } = resolved;
 
           if (mode === "direct-gemini" && provider !== "gemini") {
@@ -917,6 +1501,7 @@ export function startStudioServer({
               endpointMode: mode,
               transport: result.transport,
               category: requestedCategory,
+              naiOptions: provider === "novelai" ? normalizedSettings.naiOptions || null : null,
             })
           );
 

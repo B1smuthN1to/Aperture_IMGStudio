@@ -5,6 +5,9 @@
 import {
   MODELS,
   PROVIDERS,
+  LLM_PROVIDER_PRESETS,
+  LLM_CUSTOM_PROTOCOLS,
+  resolveModelCapabilities,
   getModelCapabilities,
   getModelsByProvider,
 } from "/shared/models.js";
@@ -370,9 +373,24 @@ export const state = {
   layoutTheme: initialLayoutTheme,
   hudParamsCollapsed: false,
 
-  // Routing, saved server-vault endpoints & authentication
+  // Routing, saved server-vault endpoints, branch bindings, polled/manual models & LLM connections
   routing: initialRouting,
   savedEndpoints: [],
+  branchBindings: { gemini: "direct", openai: "direct", novelai: "direct" },
+  directModels: {
+    gemini: { polledModels: [], polledModelsAt: null, manualModels: [] },
+    openai: { polledModels: [], polledModelsAt: null, manualModels: [] },
+    novelai: { polledModels: [], polledModelsAt: null, manualModels: [] },
+  },
+  lastModelByProvider: {
+    gemini: "",
+    openai: "",
+    novelai: "",
+  },
+  llmConnections: [],
+  activeLlmConnectionId: "",
+  llmPresets: LLM_PROVIDER_PRESETS,
+  llmCustomProtocols: LLM_CUSTOM_PROTOCOLS,
   tokens: initialTokens,
   subscription: initialSubscription,
   organization: initialOrganization,
@@ -424,6 +442,8 @@ export const state = {
     ucPreset: 1,
     steps: 28,
     scale: 5.0,
+    cfgRescale: 0.0,
+    seed: "",
     sampler: "k_euler_ancestral",
     noiseSchedule: "karras",
     referenceMode: "precise",
@@ -438,6 +458,7 @@ export const state = {
     useCoords: false,
     characters: [],
     selectedCharIndex: 0,
+    pinOverlayActive: false,
     activeSubtab: "all",
     hoveredTool: null,
     activeDirectorTool: null,
@@ -608,10 +629,116 @@ export function getEffectiveMaxImages(modelCap, selectedTools = state.selectedTo
  * (aspectRatio, resolution, thinkingLevel, tools, count, referenceImages).
  * Returns metadata such as `{ trimmedRefCount, modelCap }` for UI feedback.
  */
-export function selectModel(modelId) {
-  const modelCap = getModelCapabilities(modelId);
+/**
+ * Returns grouped built-in, polled, and manual models for a given image provider branch,
+ * honoring whichever connection (Vault endpoint or Direct) is active for that branch.
+ */
+export function getAvailableModelsForBranch(providerId = state.provider) {
+  const builtin = getModelsByProvider(providerId);
+  const builtinIds = new Set(builtin.map((m) => m.id));
+
+  // Determine the effective endpoint profile for this provider branch
+  let activeEp = null;
+  if (state.routing.savedEndpointId) {
+    const explicit = state.savedEndpoints.find(
+      (ep) => ep.id === state.routing.savedEndpointId && ep.protocolFamily === providerId
+    );
+    if (explicit) activeEp = explicit;
+  }
+  if (!activeEp) {
+    const boundId = state.branchBindings?.[providerId];
+    if (boundId && boundId !== "direct") {
+      const bound = state.savedEndpoints.find(
+        (ep) => ep.id === boundId && ep.protocolFamily === providerId
+      );
+      if (bound) activeEp = bound;
+    }
+  }
+
+  const rawPolled = activeEp
+    ? activeEp.polledModels || []
+    : state.directModels?.[providerId]?.polledModels || [];
+  const rawManual = activeEp
+    ? activeEp.manualModels || []
+    : state.directModels?.[providerId]?.manualModels || [];
+
+  const polled = [];
+  const seenPolled = new Set();
+  for (const item of rawPolled) {
+    const id = typeof item === "string" ? item : item?.id;
+    if (!id || builtinIds.has(id) || seenPolled.has(id)) continue;
+    seenPolled.add(id);
+    polled.push({
+      id,
+      label: typeof item === "object" && item?.label ? item.label : id,
+      isImageCapable: Boolean(typeof item === "object" && item?.isImageCapable),
+    });
+  }
+
+  const manual = [];
+  const seenManual = new Set();
+  for (const id of rawManual) {
+    if (!id || builtinIds.has(id) || seenPolled.has(id) || seenManual.has(id)) continue;
+    seenManual.add(id);
+    manual.push({ id, label: id });
+  }
+
+  return {
+    builtin,
+    polled,
+    manual,
+    activeEndpoint: activeEp,
+    activeSourceLabel: activeEp ? `Vault · ${activeEp.name}` : `Direct ${PROVIDERS[providerId]?.name || providerId}`,
+  };
+}
+
+/**
+ * Applies the user's configured branch connection binding (`branchBindings[providerId]`)
+ * when moving between Gemini, OpenAI, and NovelAI branches.
+ */
+export function applyBranchConnectionForProvider(providerId) {
+  if (!PROVIDERS[providerId]) return { boundEndpoint: null, switched: false };
+  const boundTarget = state.branchBindings?.[providerId] || "direct";
+
+  if (boundTarget && boundTarget !== "direct") {
+    const ep = state.savedEndpoints.find(
+      (e) => e.id === boundTarget && e.protocolFamily === providerId
+    );
+    if (ep) {
+      const changed = state.routing.savedEndpointId !== ep.id;
+      if (changed) {
+        updateRoutingAndTokens({ routingPatch: { savedEndpointId: ep.id } });
+      }
+      return { boundEndpoint: ep, switched: changed };
+    }
+  }
+
+  // Bound to Direct: clear any savedEndpointId (and relax a mismatched direct-* pin to direct-auto)
+  const needsClearSaved = Boolean(state.routing.savedEndpointId);
+  const directPinMismatch =
+    (state.routing.mode === "direct-gemini" && providerId !== "gemini") ||
+    (state.routing.mode === "direct-openai" && providerId !== "openai") ||
+    (state.routing.mode === "direct-novelai" && providerId !== "novelai");
+
+  if (needsClearSaved || directPinMismatch) {
+    updateRoutingAndTokens({
+      routingPatch: {
+        savedEndpointId: "",
+        ...(directPinMismatch ? { mode: "direct-auto" } : {}),
+      },
+    });
+    return { boundEndpoint: null, switched: true };
+  }
+  return { boundEndpoint: null, switched: false };
+}
+
+export function selectModel(modelId, providerHint = "") {
+  const modelCap =
+    resolveModelCapabilities(modelId, providerHint || state.provider) ||
+    getModelCapabilities(modelId);
   state.provider = modelCap.provider;
   state.model = modelCap.id;
+  state.lastModelByProvider[modelCap.provider] = modelCap.id;
 
   // 1. Aspect Ratio
   if (!modelCap.aspectRatios.includes(state.aspectRatio)) {
@@ -676,17 +803,51 @@ export function selectModel(modelId) {
   return { modelCap, trimmedRefCount };
 }
 
-export function selectProvider(providerId) {
+export function selectProvider(providerId, { skipBranchAutoSwitch = false } = {}) {
   if (!PROVIDERS[providerId]) {
-    return { modelCap: getModelCapabilities(state.model), trimmedRefCount: 0 };
+    return {
+      modelCap: getModelCapabilities(state.model, state.provider),
+      trimmedRefCount: 0,
+      boundEndpoint: null,
+      connectionSwitched: false,
+    };
   }
-  const currentCap = getModelCapabilities(state.model);
+  const branchResult = skipBranchAutoSwitch
+    ? { boundEndpoint: null, switched: false }
+    : applyBranchConnectionForProvider(providerId);
+
+  const currentCap = getModelCapabilities(state.model, state.provider);
   if (currentCap.provider === providerId) {
-    return { modelCap: currentCap, trimmedRefCount: 0 };
+    return {
+      modelCap: currentCap,
+      trimmedRefCount: 0,
+      boundEndpoint: branchResult.boundEndpoint,
+      connectionSwitched: branchResult.switched,
+    };
   }
-  const providerModels = getModelsByProvider(providerId);
-  const targetModel = providerModels[0] || MODELS[0];
-  return selectModel(targetModel.id);
+
+  const catalog = getAvailableModelsForBranch(providerId);
+  const allValidIds = new Set([
+    ...catalog.builtin.map((m) => m.id),
+    ...catalog.polled.map((m) => m.id),
+    ...catalog.manual.map((m) => m.id),
+  ]);
+
+  const remembered = state.lastModelByProvider?.[providerId];
+  const epDefault = branchResult.boundEndpoint?.defaultModelId;
+  let targetModelId = catalog.builtin[0]?.id || MODELS[0].id;
+  if (remembered && allValidIds.has(remembered)) {
+    targetModelId = remembered;
+  } else if (epDefault && allValidIds.has(epDefault)) {
+    targetModelId = epDefault;
+  }
+
+  const res = selectModel(targetModelId, providerId);
+  return {
+    ...res,
+    boundEndpoint: branchResult.boundEndpoint,
+    connectionSwitched: branchResult.switched,
+  };
 }
 
 /**
@@ -695,9 +856,16 @@ export function selectProvider(providerId) {
 export function resolveEffectiveRouting(provider = state.provider) {
   const { routing, tokens, health, savedEndpoints } = state;
 
-  // 1. Check if a Server-Vault Saved Custom Endpoint is selected
-  if (routing.savedEndpointId) {
-    const saved = savedEndpoints.find((ep) => ep.id === routing.savedEndpointId);
+  // 1. Check if a Server-Vault Saved Custom Endpoint is selected (explicitly or via branch auto-binding)
+  const effectiveSavedId =
+    routing.savedEndpointId ||
+    (routing.mode === "direct-auto" &&
+    state.branchBindings?.[provider] &&
+    state.branchBindings[provider] !== "direct"
+      ? state.branchBindings[provider]
+      : "");
+  if (effectiveSavedId) {
+    const saved = savedEndpoints.find((ep) => ep.id === effectiveSavedId);
     if (saved) {
       const providerMismatch = saved.protocolFamily !== provider;
       const overrideToken =

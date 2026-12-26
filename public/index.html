@@ -239,6 +239,21 @@
                 </svg>
                 <span class="tool-btn-text">Alpha Grid</span>
               </button>
+
+              <button
+                type="button"
+                id="stage-pin-toggle-btn"
+                class="stage-tool-btn stage-tool-pill is-nai-tool"
+                aria-pressed="false"
+                title="Toggle temporary Multi-Character spatial pin overlay directly on preview canvas"
+                hidden
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                  <circle cx="12" cy="10" r="3"></circle>
+                </svg>
+                <span class="tool-btn-text">Spatial Pins</span>
+              </button>
               <!-- NovelAI Director Tools Quick Strip (Active when NovelAI or NovelAI Custom Endpoint selected) -->
               <div id="nai-director-toolbar" class="nai-director-toolbar" role="group" aria-label="NovelAI Director Tools" hidden>
                 <button type="button" class="stage-tool-btn stage-tool-pill is-nai-tool" data-director-tool="bg-removal" title="Remove Background (65 Anlas, no Opus discount)">Remove BG</button>
@@ -325,7 +340,7 @@
           </div>
 
           <!-- Optical Canvas Area -->
-          <div class="preview-canvas-area">
+          <div id="preview-canvas-area" class="preview-canvas-area">
             <!-- Empty Viewfinder State -->
             <div id="preview-empty" class="preview-empty">
               <div class="viewfinder-reticle" aria-hidden="true">
@@ -350,6 +365,22 @@
             <!-- Zoomable / Scrollable Image Viewport -->
             <div id="preview-viewport" class="preview-viewport" hidden>
               <img id="preview-image" class="preview-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Generated studio frame">
+            </div>
+
+            <!-- Temporary Interactive Multi-Character Spatial Pin Overlay (NovelAI) -->
+            <div id="stage-pin-overlay" class="stage-pin-overlay" role="region" aria-label="Interactive Character Spatial Pin Overlay" aria-hidden="true" hidden>
+              <div id="stage-pin-hud" class="stage-pin-hud">
+                <span class="stage-pin-hud-title">Spatial Pins</span>
+                <div id="stage-pin-pills" class="stage-pin-pills"></div>
+                <span id="stage-pin-coords-readout" class="stage-pin-coords-readout">Click canvas to place C1</span>
+                <button type="button" id="stage-pin-add-btn" class="mini-btn">+ Pin</button>
+                <button type="button" id="stage-pin-done-btn" class="mini-btn is-accent-btn">Done</button>
+              </div>
+              <div
+                id="stage-pin-frame"
+                class="stage-pin-frame"
+                title="Click or drag pins directly on the generation area"
+              ></div>
             </div>
 
             <!-- Loading / Exposure Shimmer Overlay -->
@@ -441,7 +472,42 @@
               <div class="prompt-field-wrap">
                 <div class="prompt-field-header">
                   <label for="prompt-input" class="section-micro-label">Prompt Specification</label>
-                  <span id="prompt-char-count" class="mono-readout">0 / 32,000</span>
+                  <div class="prompt-header-actions">
+                    <button
+                      type="button"
+                      id="open-composer-btn"
+                      class="mini-btn prompt-studio-trigger prompt-studio-trigger--ai"
+                      aria-controls="prompt-studio-drawer"
+                      aria-expanded="false"
+                      title="Open AI Prompt Composer (leveraging NovelAI V5 guides & Tag Wiki)"
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"></path>
+                      </svg>
+                      <span>AI Composer</span>
+                    </button>
+                    <button
+                      type="button"
+                      id="open-tag-wiki-btn"
+                      class="mini-btn prompt-studio-trigger prompt-studio-trigger--wiki"
+                      aria-controls="prompt-studio-drawer"
+                      aria-expanded="false"
+                      title="Browse searchable Danbooru & Gelbooru Tag Wiki Catalog (457 verified tags)"
+                    ># Tag Wiki</button>
+                    <button
+                      type="button"
+                      id="import-metadata-btn"
+                      class="mini-btn prompt-meta-import-btn"
+                      title="Extract prompt, UC, characters, settings & seed from a PNG/WebP/JPEG image"
+                    >Import Metadata</button>
+                    <input
+                      type="file"
+                      id="metadata-file-input"
+                      accept="image/png,image/jpeg,image/webp"
+                      hidden
+                    >
+                    <span id="prompt-char-count" class="mono-readout">0 / 32,000</span>
+                  </div>
                 </div>
                 <textarea
                   id="prompt-input"
@@ -546,13 +612,16 @@
                     >
                     <label for="toggle-aspect-ratio" class="control-card-title">Aspect Ratio</label>
                   </div>
+                  <span id="aspect-ratio-auto-badge" class="control-auto-note mono" hidden>Auto</span>
                 </div>
-                <div
-                  id="aspect-ratio-options"
-                  class="chip-group"
-                  role="group"
-                  aria-label="Aspect Ratio Options"
-                ></div>
+                <div id="aspect-ratio-options" class="param-select-row">
+                  <span id="aspect-ratio-preview-icon" class="param-ratio-glyph" aria-hidden="true"></span>
+                  <select
+                    id="aspect-ratio-select"
+                    class="studio-select studio-select--param"
+                    aria-label="Aspect Ratio"
+                  ></select>
+                </div>
               </div>
 
               <!-- 2. Resolution -->
@@ -569,12 +638,14 @@
                   </div>
                   <span id="resolved-dimensions-hint" class="mono-hint">1024×1024</span>
                 </div>
-                <div
-                  id="resolution-options"
-                  class="chip-group"
-                  role="group"
-                  aria-label="Resolution Tier Options"
-                ></div>
+                <div id="resolution-options" class="param-select-row">
+                  <select
+                    id="resolution-select"
+                    class="studio-select studio-select--param"
+                    aria-label="Resolution Tier"
+                  ></select>
+                  <span id="resolution-auto-badge" class="control-auto-note mono" hidden>Auto</span>
+                </div>
               </div>
 
               <!-- 3. Thinking Level / Complexity -->
@@ -649,7 +720,7 @@
 
             <!-- NovelAI V5 / V4.5 Specialized Tool Panels -->
             <div id="nai-advanced-grid" class="nai-advanced-grid" hidden>
-              <!-- Card A: Sampler, Steps & Guidance -->
+              <!-- Card A: Sampler, Steps, CFG (0.1 + Exact Input), Rescale & Seed -->
               <div id="nai-panel-sampler" class="control-card nai-tool-card">
                 <div class="control-card-header">
                   <span class="control-card-title">Steps, Guidance &amp; Sampler</span>
@@ -657,13 +728,58 @@
                 </div>
                 <div class="nai-sliders-row">
                   <label class="nai-slider-field" for="nai-steps-input">
-                    <span>Steps</span>
-                    <input type="range" id="nai-steps-input" min="1" max="50" value="28">
+                    <span class="nai-slider-label-row">
+                      <span>Steps</span>
+                      <strong id="nai-steps-val" class="mono-readout">28</strong>
+                    </span>
+                    <input type="range" id="nai-steps-input" min="1" max="50" step="1" value="28">
                   </label>
-                  <label class="nai-slider-field" for="nai-scale-input">
-                    <span>Guidance (CFG)</span>
-                    <input type="range" id="nai-scale-input" min="1" max="10" step="0.5" value="5">
+                  <div class="nai-slider-field">
+                    <div class="nai-slider-label-row">
+                      <label for="nai-scale-input">Guidance (CFG)</label>
+                      <label for="nai-scale-number" class="sr-only">Exact Guidance (CFG) value</label>
+                      <input
+                        type="number"
+                        id="nai-scale-number"
+                        class="nai-num-input"
+                        min="0"
+                        max="15"
+                        step="0.1"
+                        value="5.0"
+                        inputmode="decimal"
+                        title="Type an exact CFG value (0.0 – 15.0)"
+                      >
+                    </div>
+                    <div class="nai-cfg-combo">
+                      <input type="range" id="nai-scale-input" min="1" max="10" step="0.1" value="5.0">
+                    </div>
+                  </div>
+                </div>
+                <div class="nai-seed-row">
+                  <label class="nai-slider-field" for="nai-rescale-input">
+                    <span class="nai-slider-label-row">
+                      <span>CFG Rescale</span>
+                      <strong id="nai-rescale-val" class="mono-readout">0.00</strong>
+                    </span>
+                    <input type="range" id="nai-rescale-input" min="0" max="1" step="0.05" value="0">
                   </label>
+                  <div class="nai-slider-field">
+                    <label for="nai-seed-input">Seed (blank = random)</label>
+                    <div class="nai-seed-input-group">
+                      <input
+                        type="number"
+                        id="nai-seed-input"
+                        class="compact-input"
+                        min="0"
+                        max="4294967295"
+                        step="1"
+                        placeholder="Random"
+                        inputmode="numeric"
+                      >
+                      <button type="button" id="nai-seed-random-btn" class="mini-btn" title="Roll a locked random seed">Roll</button>
+                      <button type="button" id="nai-seed-clear-btn" class="mini-btn" title="Reset to random seed each run">Auto</button>
+                    </div>
+                  </div>
                 </div>
                 <div class="form-grid-2">
                   <select id="nai-sampler-select" class="compact-select" aria-label="NovelAI Sampler">
@@ -743,27 +859,40 @@
                 </div>
               </div>
 
-              <!-- Card C: Multi-Character Positioning (22 in V5 / 6 in V4.5) -->
-              <div id="nai-panel-chars" class="control-card nai-tool-card nai-tool-card--wide">
-                <div class="control-card-header">
-                  <div class="toggle-label-wrap">
-                    <input type="checkbox" id="nai-use-coords-checkbox" class="studio-switch">
-                    <label for="nai-use-coords-checkbox" class="control-card-title">Multi-Character Spatial Positioning</label>
-                  </div>
-                  <div style="display:flex;align-items:center;gap:6px">
+              <!-- Card C: Collapsible Multi-Character Spatial Positioning (22 in V5 / 6 in V4.5) -->
+              <details id="nai-chars-details" class="control-card nai-tool-card nai-tool-card--wide nai-chars-collapsible">
+                <summary id="nai-panel-chars" class="nai-chars-summary">
+                  <div class="nai-chars-summary-left">
+                    <span class="nai-chars-chevron" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="9 18 15 12 9 6"></polyline>
+                      </svg>
+                    </span>
+                    <span class="control-card-title">Multi-Character Spatial Positioning</span>
                     <span id="nai-char-max-hint" class="mono-hint">0 / 22 slots (V5)</span>
+                  </div>
+                  <div class="nai-chars-summary-actions">
+                    <label class="toggle-label-wrap" for="nai-use-coords-checkbox" title="Enable custom normalized (x, y) character coordinates">
+                      <input type="checkbox" id="nai-use-coords-checkbox" class="studio-switch">
+                      <span class="mono-readout">Coords</span>
+                    </label>
+                    <button
+                      type="button"
+                      id="nai-toggle-canvas-pins-btn"
+                      class="mini-btn nai-pin-trigger-btn"
+                      aria-pressed="false"
+                      title="Open temporary interactive pin overlay directly on the preview stage"
+                    >Place Pins on Canvas</button>
                     <button type="button" id="nai-add-char-btn" class="mini-btn">+ Add Character</button>
                   </div>
-                </div>
-                <div class="nai-char-workbench">
-                  <div
-                    id="nai-char-pad"
-                    class="nai-char-pad"
-                    title="Click on the 2D canvas grid to place or move the selected character pin"
-                  ></div>
+                </summary>
+                <div class="nai-chars-body">
+                  <p class="nai-chars-stage-hint">
+                    Pins render as a temporary interactive overlay directly over the generation preview stage. Click <strong>Place Pins on Canvas</strong> to drag or click positions, then press <strong>Done</strong> or <kbd>Esc</kbd>.
+                  </p>
                   <div id="nai-char-list" class="nai-char-list"></div>
                 </div>
-              </div>
+              </details>
             </div>
           </form>
         </section>
@@ -972,8 +1101,19 @@
       </button>
     </div>
 
+    <nav id="settings-tabbar" class="modal-tabbar" role="tablist" aria-label="Settings sections">
+      <button type="button" class="modal-tab is-active" role="tab" aria-selected="true" data-settings-tab="workspace">Workspace</button>
+      <button type="button" class="modal-tab" role="tab" aria-selected="false" data-settings-tab="endpoints">Image Endpoints</button>
+      <button type="button" class="modal-tab" role="tab" aria-selected="false" data-settings-tab="llm">LLM Composer</button>
+      <button type="button" class="modal-tab" role="tab" aria-selected="false" data-settings-tab="quotas">Quotas &amp; Plans</button>
+      <button type="button" class="modal-tab" role="tab" aria-selected="false" data-settings-tab="archive">Archive &amp; Naming</button>
+      <button type="button" class="modal-tab" role="tab" aria-selected="false" data-settings-tab="storage">Storage &amp; Stats</button>
+    </nav>
+
     <form id="settings-form" class="settings-form" novalidate>
       <div class="modal-body">
+        <!-- ════════ TAB 1: WORKSPACE ════════ -->
+        <section class="settings-tab-panel" data-settings-panel="workspace" role="tabpanel">
         <!-- Section 0: Selectable Studio UI Layout Theme -->
         <fieldset class="settings-fieldset">
           <legend class="settings-legend">Studio Layout Theme</legend>
@@ -1018,6 +1158,18 @@
               </span>
             </label>
           </div>
+        </fieldset>
+        </section>
+
+        <!-- ════════ TAB 2: IMAGE ENDPOINTS, BRANCH AUTO-BINDING & MODEL POLLING ════════ -->
+        <section class="settings-tab-panel" data-settings-panel="endpoints" role="tabpanel" hidden>
+        <!-- Branch Connection Auto-Binding & Model Polling -->
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">Model Branch Auto-Binding &amp; Live Model Discovery</legend>
+          <p class="settings-section-hint">
+            Assign a Direct API or Vault custom endpoint to each model branch. Switching between <strong>Gemini</strong>, <strong>OpenAI</strong>, and <strong>NovelAI</strong> automatically activates its bound connection &amp; model list. Poll accessible models or add manual model IDs anytime.
+          </p>
+          <div id="branch-bindings-grid" class="branch-bindings-grid"></div>
         </fieldset>
 
         <!-- Section 1: Endpoint Routing Mode & Saved Custom Endpoints Vault -->
@@ -1364,7 +1516,155 @@
             </label>
           </div>
         </fieldset>
+        </section>
 
+        <!-- ════════ TAB 3: LLM PROMPT COMPOSER CONNECTIONS ════════ -->
+        <section class="settings-tab-panel" data-settings-panel="llm" role="tabpanel" hidden>
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">LLM Prompt Composer Connections <span class="quota-source-pill is-verified">AES-256-GCM Vault</span></legend>
+          <p class="settings-section-hint">
+            Connect an LLM (OpenAI, Gemini, Claude, OpenRouter, DeepSeek, xAI, Groq, Mistral, Ollama, or Custom) to power the Studio Prompt Composer with bundled NovelAI V5 guides and the Danbooru/Gelbooru Tag Wiki Catalog.
+          </p>
+
+          <div id="llm-connections-list" class="vault-endpoints-list"></div>
+
+          <div class="vault-add-box llm-editor-box">
+            <div class="field-label-row">
+              <strong id="llm-editor-title" class="field-label">Add LLM Prompt Composer Connection</strong>
+              <button type="button" id="llm-reset-conn-btn" class="text-btn">New / Reset</button>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="llm-conn-name" class="field-label">Connection Name</label>
+                <input
+                  type="text"
+                  id="llm-conn-name"
+                  class="text-input"
+                  maxlength="80"
+                  placeholder="e.g. Claude Sonnet V5 Composer, Local Qwen3…"
+                >
+              </div>
+              <div class="form-field">
+                <label for="llm-conn-preset" class="field-label">LLM Provider Endpoint</label>
+                <select id="llm-conn-preset" class="select-input"></select>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="llm-conn-url" class="field-label">Endpoint Base URL</label>
+                <input
+                  type="url"
+                  id="llm-conn-url"
+                  class="text-input mono-input"
+                  placeholder="https://api.openai.com/v1"
+                  spellcheck="false"
+                >
+              </div>
+              <div class="form-field">
+                <label for="llm-conn-key" class="field-label">
+                  API Key <span class="field-optional">(encrypted on server; never returned)</span>
+                </label>
+                <div class="masked-input-group">
+                  <input
+                    type="password"
+                    id="llm-conn-key"
+                    class="text-input mono-input"
+                    placeholder="sk-..."
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <button type="button" id="llm-toggle-key-vis" class="token-vis-btn">Show</button>
+                </div>
+                <label id="llm-clear-key-wrap" class="inline-check-note" hidden>
+                  <input type="checkbox" id="llm-conn-clear-key"> Clear saved encrypted key on update
+                </label>
+              </div>
+            </div>
+
+            <!-- Preset-Specific Conditional Endpoint Routing Toggles (ONLY shown for selected preset) -->
+            <div id="llm-preset-toggles-wrap" class="llm-conditional-box">
+              <span class="micro-field-label">Endpoint-Specific Routing Options</span>
+              <div id="llm-preset-toggles-list" class="llm-toggles-stack"></div>
+            </div>
+
+            <!-- Custom Endpoint Routing & Auth Dropdowns (ONLY shown when preset === "custom") -->
+            <div id="llm-custom-routing-wrap" class="llm-conditional-box" hidden>
+              <span class="micro-field-label">Custom Endpoint Protocol &amp; Auth Routing</span>
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label for="llm-custom-protocol" class="field-label">Endpoint Routing Protocol</label>
+                  <select id="llm-custom-protocol" class="select-input"></select>
+                </div>
+                <div class="form-field">
+                  <label for="llm-custom-auth-scheme" class="field-label">Auth Header Scheme</label>
+                  <select id="llm-custom-auth-scheme" class="select-input">
+                    <option value="bearer">Authorization: Bearer</option>
+                    <option value="x-api-key">x-api-key (Anthropic style)</option>
+                    <option value="x-goog-api-key">x-goog-api-key (Google style)</option>
+                    <option value="auto">Auto (match protocol)</option>
+                    <option value="none">None (local / unauthenticated)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Model Discovery (Poll + Manual Model ID) -->
+            <div class="llm-models-panel">
+              <div class="field-label-row">
+                <span class="field-label">Model Selection <span class="field-optional">(poll endpoint or type manually)</span></span>
+                <button type="button" id="llm-poll-models-btn" class="mini-btn">Poll Models</button>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-field">
+                  <label for="llm-polled-model-select" class="micro-field-label">Accessible Polled Models</label>
+                  <select id="llm-polled-model-select" class="select-input select-input--compact" disabled>
+                    <option value="">Click "Poll Models" to discover models…</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="llm-model-manual-input" class="micro-field-label">Selected / Manual Model ID</label>
+                  <div class="masked-input-group">
+                    <input
+                      type="text"
+                      id="llm-model-manual-input"
+                      class="text-input mono-input text-input--compact"
+                      placeholder="e.g. gpt-4.1-mini or claude-sonnet-4-5"
+                      spellcheck="false"
+                    >
+                    <button type="button" id="llm-add-manual-model-btn" class="mini-btn" title="Pin this model ID to manual presets">+ Pin</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="llm-manual-models-chips" class="model-chip-row"></div>
+              <div id="llm-poll-status" class="poll-status-line" aria-live="polite"></div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="llm-conn-temp" class="field-label">Composer Temperature <span class="field-optional">(0.0–2.0)</span></label>
+                <input type="number" id="llm-conn-temp" class="text-input mono-input" min="0" max="2" step="0.1" value="0.4">
+              </div>
+              <div class="form-field">
+                <label for="llm-conn-max-tokens" class="field-label">Max Output Tokens</label>
+                <input type="number" id="llm-conn-max-tokens" class="text-input mono-input" min="128" max="32768" step="64" value="2048">
+              </div>
+            </div>
+
+            <div class="llm-editor-actions">
+              <button type="button" id="llm-test-conn-btn" class="btn-secondary">Test Connection</button>
+              <button type="button" id="llm-save-conn-btn" class="btn-primary">Seal &amp; Save LLM Connection</button>
+            </div>
+            <div id="llm-test-result" class="poll-status-line" aria-live="polite"></div>
+          </div>
+        </fieldset>
+        </section>
+
+        <!-- ════════ TAB 4: SUBSCRIPTIONS & QUOTAS ════════ -->
+        <section class="settings-tab-panel" data-settings-panel="quotas" role="tabpanel" hidden>
         <!-- Section 4: Subscriptions & Quota Monitor -->
         <fieldset class="settings-fieldset">
           <legend class="settings-legend">4. Subscriptions &amp; Quota Usage</legend>
@@ -1485,7 +1785,10 @@
             <div id="novelai-quota-card" class="quota-card"></div>
           </div>
         </fieldset>
+        </section>
 
+        <!-- ════════ TAB 5: ARCHIVE & NAMING ════════ -->
+        <section class="settings-tab-panel" data-settings-panel="archive" role="tabpanel" hidden>
         <!-- Section 5: Custom Download Filename Formats & Macros -->
         <fieldset class="settings-fieldset">
           <legend class="settings-legend">5. Download Naming Format &amp; Macros</legend>
@@ -1577,7 +1880,10 @@
             </div>
           </div>
         </fieldset>
+        </section>
 
+        <!-- ════════ TAB 6: STORAGE & STATS ════════ -->
+        <section class="settings-tab-panel" data-settings-panel="storage" role="tabpanel" hidden>
         <!-- Section 7: Data & Session Management -->
         <fieldset class="settings-fieldset">
           <legend class="settings-legend">7. Session Archive &amp; Local Storage</legend>
@@ -1631,6 +1937,7 @@
             </button>
           </div>
         </fieldset>
+        </section>
       </div>
 
       <div class="modal-footer">
@@ -1641,6 +1948,381 @@
       </div>
     </form>
   </div>
+
+  <!-- ═════════════════════════════════════════════════════════════════════
+       FULL-WINDOW DRAG & DROP OVERLAY (REFERENCE VS METADATA IMPORT)
+       ═════════════════════════════════════════════════════════════════════ -->
+  <div
+    id="window-drop-overlay"
+    class="window-drop-overlay"
+    role="region"
+    aria-label="Drop image to attach as reference or import metadata"
+    aria-hidden="true"
+    hidden
+  >
+    <div class="window-drop-shell">
+      <div class="window-drop-heading">
+        <span class="window-drop-kicker">DROP IMAGE ANYWHERE</span>
+        <p class="window-drop-subtitle">Choose a target zone — or drop outside to auto-detect metadata vs reference.</p>
+      </div>
+      <div class="window-drop-grid">
+        <div id="drop-zone-reference" class="window-drop-zone window-drop-zone--ref">
+          <div class="window-drop-icon" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <circle cx="8.5" cy="8.5" r="1.5"></circle>
+              <polyline points="21 15 16 10 5 21"></polyline>
+            </svg>
+          </div>
+          <h3 class="window-drop-title">Add as Reference Image(s)</h3>
+          <p id="drop-zone-ref-sub" class="window-drop-desc">Attach as Precise Reference, Vibe Transfer, img2img, or multimodal edit frame.</p>
+        </div>
+        <div id="drop-zone-metadata" class="window-drop-zone window-drop-zone--meta">
+          <div class="window-drop-icon" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="13" y2="17"></line>
+            </svg>
+          </div>
+          <h3 class="window-drop-title">Extract &amp; Import Metadata</h3>
+          <p class="window-drop-desc">Pull NovelAI V5 / V4.5 (PNG, WebP &amp; Stealth Alpha), A1111, or ComfyUI prompt, UC, characters, settings &amp; seed.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═════════════════════════════════════════════════════════════════════
+       SELECTIVE IMAGE METADATA IMPORT MODAL
+       ═════════════════════════════════════════════════════════════════════ -->
+  <div id="metadata-import-backdrop" class="modal-backdrop meta-import-backdrop" aria-hidden="true" hidden></div>
+  <div
+    id="metadata-import-modal"
+    class="meta-import-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="meta-import-modal-title"
+    aria-hidden="true"
+    hidden
+  >
+    <form id="metadata-import-form" class="meta-import-form" novalidate>
+      <div class="modal-header">
+        <div class="meta-import-head-left">
+          <img id="meta-import-thumb" class="meta-import-thumb" src="" alt="">
+          <div class="meta-import-head-copy">
+            <h2 id="meta-import-modal-title" class="modal-title">Import Image Generation Metadata</h2>
+            <div class="meta-import-badges">
+              <span id="meta-import-filename" class="meta-import-filename">image.png</span>
+              <span id="meta-import-format-badge" class="mono-badge meta-badge--accent">NovelAI V5</span>
+              <span id="meta-import-channel-badge" class="mono-badge">PNG tEXt</span>
+              <span id="meta-import-dims-badge" class="mono-badge">832×1216</span>
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="close-metadata-modal-btn"
+          class="icon-btn"
+          aria-label="Close metadata import modal"
+          title="Close (Esc)"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body meta-import-body">
+        <div class="meta-quick-bar">
+          <span class="meta-quick-label">Choose fields to import:</span>
+          <div class="meta-quick-actions">
+            <button type="button" id="meta-select-all-btn" class="mini-btn">Select All</button>
+            <button type="button" id="meta-prompt-only-btn" class="mini-btn">Prompts Only</button>
+            <button type="button" id="meta-select-none-btn" class="mini-btn">None</button>
+          </div>
+        </div>
+
+        <div id="meta-import-warnings" class="meta-import-warnings" role="status" hidden></div>
+
+        <div class="meta-import-sections">
+          <!-- 1. Positive Prompt -->
+          <div id="meta-row-positive" class="meta-import-card">
+            <label class="meta-import-check-row" for="meta-chk-positive">
+              <input type="checkbox" id="meta-chk-positive" checked>
+              <span class="meta-import-card-title">Positive Prompt (Base Prompt)</span>
+            </label>
+            <pre id="meta-preview-positive" class="meta-import-code"></pre>
+          </div>
+
+          <!-- 2. Negative Prompt / UC -->
+          <div id="meta-row-negative" class="meta-import-card">
+            <label class="meta-import-check-row" for="meta-chk-negative">
+              <input type="checkbox" id="meta-chk-negative" checked>
+              <span class="meta-import-card-title">Negative Prompt / Undesired Content (UC)</span>
+            </label>
+            <pre id="meta-preview-negative" class="meta-import-code"></pre>
+          </div>
+
+          <!-- 3. Generation Settings -->
+          <div id="meta-row-settings" class="meta-import-card">
+            <label class="meta-import-check-row" for="meta-chk-settings">
+              <input type="checkbox" id="meta-chk-settings" checked>
+              <span class="meta-import-card-title">Generation Settings</span>
+            </label>
+            <div id="meta-preview-settings" class="meta-settings-chips"></div>
+          </div>
+
+          <!-- 4. Multi-Character Prompts & Positions -->
+          <div id="meta-row-characters" class="meta-import-card">
+            <div class="meta-import-card-top">
+              <label class="meta-import-check-row" for="meta-chk-characters">
+                <input type="checkbox" id="meta-chk-characters" checked>
+                <span class="meta-import-card-title">Characters &amp; Spatial Positions</span>
+                <span id="meta-char-count-badge" class="mono-badge">0</span>
+              </label>
+              <div id="meta-char-mode-wrap" class="meta-char-mode-group" role="radiogroup" aria-label="Character import mode">
+                <label class="meta-radio-pill">
+                  <input type="radio" name="meta-char-mode" value="overwrite" checked>
+                  <span>Overwrite</span>
+                </label>
+                <label class="meta-radio-pill">
+                  <input type="radio" name="meta-char-mode" value="append">
+                  <span>Append</span>
+                </label>
+              </div>
+            </div>
+            <div id="meta-preview-characters" class="meta-char-preview-list"></div>
+          </div>
+
+          <!-- 5. Image Seed -->
+          <div id="meta-row-seed" class="meta-import-card">
+            <label class="meta-import-check-row" for="meta-chk-seed">
+              <input type="checkbox" id="meta-chk-seed">
+              <span class="meta-import-card-title">Image Seed</span>
+            </label>
+            <div id="meta-preview-seed" class="meta-seed-readout mono-readout"></div>
+          </div>
+        </div>
+
+        <!-- Import Modifiers -->
+        <div class="meta-modifiers-box">
+          <label class="meta-modifier-check" for="meta-chk-clean-weights">
+            <input type="checkbox" id="meta-chk-clean-weights">
+            <span class="meta-modifier-copy">
+              <strong>Clean Emphasis Weights</strong>
+              <span id="meta-clean-weights-hint" class="meta-modifier-hint">Strips positive numeric weights &amp; {}/[] brackets on import</span>
+            </span>
+          </label>
+          <label class="meta-modifier-check" for="meta-chk-attach-ref">
+            <input type="checkbox" id="meta-chk-attach-ref">
+            <span class="meta-modifier-copy">
+              <strong id="meta-attach-ref-label">Also attach this image as a Reference Frame</strong>
+              <span class="meta-modifier-hint">Adds the dropped image to Reference Frames alongside imported prompt fields</span>
+            </span>
+          </label>
+        </div>
+
+        <!-- Raw Metadata Inspector -->
+        <details id="meta-raw-details" class="meta-raw-details">
+          <summary class="meta-raw-summary">Inspect Raw Extracted Metadata JSON</summary>
+          <pre id="meta-raw-pre" class="meta-raw-pre"></pre>
+        </details>
+      </div>
+
+      <div class="modal-footer meta-import-footer">
+        <span id="meta-import-summary" class="settings-status-msg" role="status" aria-live="polite"></span>
+        <div class="meta-footer-actions">
+          <button type="button" id="cancel-metadata-modal-btn" class="btn-secondary">Cancel</button>
+          <button type="submit" id="apply-metadata-modal-btn" class="btn-primary">Import Selected</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- ═════════════════════════════════════════════════════════════════════
+       PROMPT STUDIO SLIDE-OVER DRAWER (AI COMPOSER + TAG WIKI CATALOG)
+       ═════════════════════════════════════════════════════════════════════ -->
+  <div id="prompt-studio-backdrop" class="prompt-studio-backdrop" aria-hidden="true" hidden></div>
+  <aside
+    id="prompt-studio-drawer"
+    class="prompt-studio-drawer"
+    role="dialog"
+    aria-label="Prompt Studio: AI Composer and Tag Wiki Catalog"
+    aria-hidden="true"
+    hidden
+  >
+    <div class="prompt-studio-head">
+      <div class="prompt-studio-tabs" role="tablist" aria-label="Prompt Studio workspaces">
+        <button
+          type="button"
+          id="studio-tab-composer"
+          class="prompt-studio-tab is-active"
+          role="tab"
+          aria-selected="true"
+          aria-controls="studio-panel-composer"
+        >AI Prompt Composer</button>
+        <button
+          type="button"
+          id="studio-tab-wiki"
+          class="prompt-studio-tab"
+          role="tab"
+          aria-selected="false"
+          aria-controls="studio-panel-wiki"
+        >Tag Wiki Catalog</button>
+      </div>
+      <button
+        type="button"
+        id="close-prompt-studio-btn"
+        class="icon-btn"
+        aria-label="Close Prompt Studio drawer"
+        title="Close (Esc)"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <!-- TAB 1: AI PROMPT COMPOSER -->
+    <section
+      id="studio-panel-composer"
+      class="prompt-studio-body"
+      role="tabpanel"
+      aria-labelledby="studio-tab-composer"
+    >
+      <div id="composer-kb-ribbon" class="composer-kb-ribbon">
+        <span class="composer-kb-pill">4 V5 Guides Indexed</span>
+        <span class="composer-kb-pill">457 Danbooru/Gelbooru Tags</span>
+        <span class="composer-kb-pill">V5 Auto-Linter Active</span>
+      </div>
+
+      <!-- Active LLM Connection Bar -->
+      <div class="composer-conn-bar">
+        <div class="composer-conn-main">
+          <label for="composer-llm-select" class="composer-mini-label">LLM Connection</label>
+          <div class="composer-conn-row">
+            <select id="composer-llm-select" class="compact-select composer-llm-select"></select>
+            <button type="button" id="composer-config-llm-btn" class="mini-btn">Configure LLM</button>
+          </div>
+          <span id="composer-llm-badge" class="mono-readout composer-llm-badge">Not Configured</span>
+        </div>
+      </div>
+
+      <div id="composer-no-llm-banner" class="composer-empty-callout" hidden>
+        <p>No LLM connection is configured yet. Add an OpenAI, Gemini, Claude, OpenRouter, Ollama, or Custom endpoint to compose prompts with AI — or use <strong>Lint Current</strong> offline.</p>
+        <button type="button" id="composer-setup-llm-btn" class="btn-primary btn-sm">Set Up LLM Connection</button>
+      </div>
+
+      <!-- Mode Selector -->
+      <div id="composer-mode-bar" class="composer-mode-bar" role="group" aria-label="Composer mode">
+        <button type="button" class="composer-mode-btn is-active" data-composer-mode="compile" aria-pressed="true">Compile New</button>
+        <button type="button" class="composer-mode-btn" data-composer-mode="refine" aria-pressed="false">Refine Current</button>
+        <button type="button" class="composer-mode-btn" data-composer-mode="diagnose" aria-pressed="false">Diagnose &amp; Fix</button>
+      </div>
+
+      <!-- Target Skill Preset & Context Depth -->
+      <div class="composer-config-grid">
+        <label class="composer-field-label">
+          <span>Target Skill Preset</span>
+          <select id="composer-target-select" class="compact-select">
+            <option value="novelai-v5-compiler">NovelAI V5 Prompt Compiler</option>
+            <option value="novelai-v45-compiler">NovelAI V4.5 Prompt Compiler</option>
+            <option value="gemini-image-director">Gemini Nano Banana Director</option>
+            <option value="openai-image-director">OpenAI GPT-Image Director</option>
+          </select>
+        </label>
+        <label class="composer-field-label">
+          <span>Context Budget</span>
+          <select id="composer-depth-select" class="compact-select">
+            <option value="compact">Compact (~2.5k tok · Local/Fast)</option>
+            <option value="balanced" selected>Balanced (~4.5k tok · Default)</option>
+            <option value="deep">Deep (~8k tok · Full Guides)</option>
+          </select>
+        </label>
+      </div>
+
+      <!-- Specialist Add-On Skills -->
+      <div class="composer-skills-block">
+        <div class="composer-skills-head">
+          <span class="composer-mini-label">Specialist Skills</span>
+          <label class="composer-auto-check">
+            <input type="checkbox" id="composer-auto-skills-chk" checked>
+            <span>Auto-detect from brief</span>
+          </label>
+        </div>
+        <div id="composer-skills-chips" class="composer-skills-chips"></div>
+      </div>
+
+      <!-- Creative Brief Input -->
+      <div class="composer-input-block">
+        <label id="composer-idea-label" for="composer-idea-input" class="composer-mini-label">Image Idea / Creative Brief</label>
+        <textarea
+          id="composer-idea-input"
+          class="prompt-textarea composer-idea-textarea"
+          rows="4"
+          placeholder='e.g. "A blonde witch on the left looming over a small armored boy kneeling on the right, dramatic manga cover, warm rim lighting"'
+        ></textarea>
+        <div class="composer-run-row">
+          <button type="button" id="composer-run-btn" class="btn-primary composer-run-btn">Compose Prompt</button>
+          <button type="button" id="composer-lint-btn" class="btn-secondary">Lint Current</button>
+          <button type="button" id="composer-undo-btn" class="mini-btn composer-undo-btn" hidden>Undo Apply</button>
+        </div>
+        <div id="composer-status-msg" class="composer-status-msg" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- Structured Output Preview -->
+      <div id="composer-result-panel" class="composer-result-panel" hidden>
+        <div class="composer-result-header">
+          <span class="composer-mini-label">Compiled Output</span>
+          <div id="composer-result-meta" class="composer-result-meta"></div>
+        </div>
+        <div id="composer-result-notes" class="composer-result-notes"></div>
+        <div id="composer-result-cards" class="composer-result-cards"></div>
+        <div class="composer-result-footer">
+          <button type="button" id="composer-apply-all-btn" class="btn-primary composer-apply-all-btn">Apply All to Studio</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: TAG WIKI CATALOG -->
+    <section
+      id="studio-panel-wiki"
+      class="prompt-studio-body prompt-studio-body--wiki"
+      role="tabpanel"
+      aria-labelledby="studio-tab-wiki"
+      hidden
+    >
+      <div class="wiki-toolbar">
+        <div class="wiki-target-row">
+          <select id="tag-wiki-target-select" class="compact-select wiki-target-select" aria-label="Target field for inserted tags"></select>
+          <span id="tag-wiki-count-badge" class="mono-badge">457 tags</span>
+        </div>
+        <div class="wiki-search-row">
+          <input
+            type="search"
+            id="tag-wiki-search"
+            class="text-input wiki-search-input"
+            placeholder="Search tags, poses, lighting, archetypes, camera angles…"
+            autocomplete="off"
+          >
+          <button type="button" id="tag-wiki-clear-btn" class="mini-btn" hidden>Clear</button>
+          <button
+            type="button"
+            id="tag-wiki-pitfalls-btn"
+            class="mini-btn wiki-pitfalls-btn"
+            aria-pressed="false"
+            title="Show NovelAI V5 official tag renames and Danbooru/Gelbooru pitfalls"
+          >Pitfalls &amp; V5</button>
+        </div>
+        <div id="tag-wiki-categories" class="wiki-cat-bar" role="region" aria-label="Tag categories"></div>
+      </div>
+
+      <div id="tag-wiki-results" class="wiki-results-list"></div>
+    </section>
+  </aside>
 
   <!-- ═════════════════════════════════════════════════════════════════════
        TRANSIENT TOAST NOTIFICATIONS

@@ -305,3 +305,108 @@ export async function triggerSessionZipDownload(
 
   return { filename, sizeBytes: blob.size };
 }
+
+// ─── Branch Auto-Bindings, Model Polling & LLM Connections ──────────────────
+
+export async function fetchBranchBindings() {
+  return requestJson("/api/branch-bindings", { method: "GET" });
+}
+
+export async function saveBranchBindings(branchBindings) {
+  return requestJson("/api/branch-bindings", {
+    method: "PUT",
+    body: JSON.stringify({ branchBindings }),
+  });
+}
+
+export async function pollImageModels(payload = {}) {
+  return requestJson("/api/endpoints/models", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function patchEndpointModels(id, payload = {}) {
+  return requestJson(`/api/endpoints/${encodeURIComponent(id)}/models`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function patchDirectModels(provider, payload = {}) {
+  return requestJson(`/api/direct-models/${encodeURIComponent(provider)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchLlmConnections() {
+  return requestJson("/api/llm/connections", { method: "GET" });
+}
+
+export async function saveLlmConnection(payload = {}) {
+  const isUpdate = Boolean(payload?.id);
+  const path = isUpdate
+    ? `/api/llm/connections/${encodeURIComponent(payload.id)}`
+    : "/api/llm/connections";
+  return requestJson(path, {
+    method: isUpdate ? "PUT" : "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteLlmConnection(id) {
+  return requestJson(`/api/llm/connections/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function setActiveLlmConnection(id) {
+  return requestJson("/api/llm/active", {
+    method: "PUT",
+    body: JSON.stringify({ id: id || "" }),
+  });
+}
+
+export async function pollLlmModels(payload = {}) {
+  return requestJson("/api/llm/connections/models", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function testLlmConnectionApi(payload = {}) {
+  return requestJson("/api/llm/connections/test", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+// ─── Prompt Composer & Tag Wiki Catalog ─────────────────────────────────────
+
+export async function fetchComposerSkills() {
+  return requestJson("/api/prompt-composer/skills", { method: "GET" });
+}
+
+export async function composePromptApi(payload = {}) {
+  return requestJson("/api/prompt-composer/compose", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function lintPromptApi(payload = {}) {
+  return requestJson("/api/prompt-composer/lint", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchTagCatalog({ q = "", category = "", limit = 200 } = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (category) params.set("category", category);
+  if (limit) params.set("limit", String(limit));
+  const qs = params.toString();
+  return requestJson(`/api/tag-catalog${qs ? `?${qs}` : ""}`, { method: "GET" });
+}

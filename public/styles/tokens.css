@@ -26,15 +26,15 @@
   --checker-size: 16px;
 
   /* ─── 2. Borders & Hairlines ─────────────────────────────────────────── */
-  --border-subtle: rgba(148, 163, 184, 0.10);
-  --border-default: rgba(148, 163, 184, 0.18);
-  --border-strong: rgba(148, 163, 184, 0.30);
+  --border-subtle: rgba(148, 163, 184, 0.13);
+  --border-default: rgba(148, 163, 184, 0.22);
+  --border-strong: rgba(148, 163, 184, 0.34);
   --border-focus: #fbbf24;
 
   /* ─── 3. Text Hierarchy (WCAG 2.1 AA/AAA Calibrated) ─────────────────── */
   --text-primary: #f1f5f9;   /* ~15.8:1 on --bg-panel */
-  --text-secondary: #9fb0c3; /* ~7.6:1 on --bg-panel */
-  --text-muted: #78899f;     /* >= 4.7:1 on --bg-app, --bg-panel, --bg-elevated */
+  --text-secondary: #adc0d4; /* ~8.9:1 on --bg-panel */
+  --text-muted: #8fa3ba;     /* >= 6.0:1 on --bg-app & --bg-panel, >= 5.5:1 on --bg-elevated */
   --text-inverse: #090b0e;   /* ~8.8:1 on --accent */
 
   /* ─── 4. Studio Brand & Provider Accents ─────────────────────────────── */
@@ -83,8 +83,8 @@
   --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", "Fira Code",
     ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
-  --text-2xs: 0.6875rem; /* 11px — compact technical badges */
-  --text-xs: 0.75rem;    /* 12px — metadata, hints, counters */
+  --text-2xs: 0.71875rem;/* 11.5px — legible compact technical badges */
+  --text-xs: 0.78125rem; /* 12.5px — metadata, hints, counters */
   --text-sm: 0.8125rem;  /* 13px — studio controls, pills, labels */
   --text-base: 0.9375rem;/* 15px — prompt textarea, primary copy */
   --text-lg: 1.0625rem;  /* 17px — panel & modal titles */
