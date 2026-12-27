@@ -3647,8 +3647,10 @@ html[data-provider="novelai"] .header-quota-pill {
 }
 
 .model-id-chip-use {
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   text-align: left;
 }
 

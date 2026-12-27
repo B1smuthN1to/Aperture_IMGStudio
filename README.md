@@ -5,7 +5,7 @@ Ever found the right image three prompts ago? Aperture keeps your images and pro
 The studio runs on [Bun](https://bun.sh) with zero external packages and connects to **Google Gemini** (`Nano Banana`), **OpenAI** (`GPT-Image` & `/v1/responses`), and **NovelAI** (`Diffusion V5` & `V4.5`), plus optional LLM connections (`OpenAI`, `Gemini`, `Claude`, `OpenRouter`, `DeepSeek`, `xAI`, `Groq`, `Mistral`, `Ollama`, or `Custom`) for prompt composition. Image generation and LLM calls use your chosen providers and may incur charges.
 
 ![Adaptive Optical Dock — Google Gemini Nano Banana 3](docs/screenshots/01-adaptive-dock-gemini.png)
-*Layout 1 (**Adaptive Optical Dock**) running **Google Gemini Nano Banana 3** (`4K`, `16:9`, Thinking `Medium`, Google Web & Image Grounding) with prompt-driven stage upscaling and Date/Category-grouped archive.*
+*Layout 1 (**Adaptive Optical Dock**) running **Google Gemini Nano Banana 3** (`16:9` & `4K` dropdowns, Thinking `Medium`, Google Web & Image Grounding) with **AI Composer**, **Tag Wiki**, **Import metadata**, prompt-driven stage upscaling, and a Date-grouped archive.*
 
 ---
 
@@ -118,15 +118,25 @@ docker run -d \
 
 ## Screenshot Gallery
 
-| Three-Column Workbench (NovelAI V5 + Live Anlas Tracker) | Canvas-First Floating HUD (OpenAI GPT-Image 2.6) |
+| Three-Column Workbench (NovelAI V5 + Stage Spatial Pins) | Canvas-First Floating HUD (OpenAI GPT-Image 2.6) |
 | :---: | :---: |
-| ![Three-Column Workbench — NovelAI V5 & Live Anlas Popover](docs/screenshots/02-novelai-v5-workbench.png) | ![Canvas-First Floating HUD — OpenAI GPT-Image 2.6 Sunburst](docs/screenshots/03-canvas-hud-openai.png) |
-| *Layout 2 (**Three-Column Workbench**) with NovelAI V5 Outfit Reference, Multi-Character Spatial Positioning, Director Tools, 4× Neural Upscale, and Opus Anlas balance + V5 Weekly Battery tracker.* | *Layout 3 (**Canvas-First Floating HUD**) showcasing full-bleed darkroom framing with a collapsible translucent glass composer and OpenAI `4K` Prompt Upscaling.* |
+| ![Three-Column Workbench — NovelAI V5 & Stage Spatial Pin Overlay](docs/screenshots/02-novelai-v5-workbench.png) | ![Canvas-First Floating HUD — OpenAI GPT-Image 2.6 Sunburst](docs/screenshots/03-canvas-hud-openai.png) |
+| *Layout 2 (**Three-Column Workbench**) running **NovelAI Diffusion V5 Full** with `0.1`-step CFG exact input, collapsible character boxes, Director Tools, 4× Neural Upscale, and the temporary **Stage Spatial Pin Overlay** (`C1`/`C2`) with 5×5 guides directly on the canvas.* | *Layout 3 (**Canvas-First Floating HUD**) showcasing full-bleed darkroom framing with a collapsible translucent glass composer, auto-bound OpenAI vault routing, clear metadata pills, and `4K` Prompt Upscaling.* |
 
-| Studio Layout Themes & AES-256-GCM Endpoint Vault | Mobile View (`390×844`) & Tap Anlas Popover |
+| AI Prompt Composer (NovelAI V5 Guides & Linter) | Searchable Tag Wiki Catalog (Danbooru & Gelbooru) |
 | :---: | :---: |
-| ![Settings — Layout Theme Switcher & Server AES-256-GCM Vault](docs/screenshots/04-settings-vault-themes.png) | <img src="docs/screenshots/05-mobile-responsive-anlas.png" alt="Mobile view at 390 by 844 with tap-to-open Anlas popover" width="240" /> |
-| *Live theme selector and server-side **AES-256-GCM** encrypted custom endpoint vault storing sealed keys behind opaque IDs and masked hints.* | *Mobile view at 390 × 844 with the archive drawer and tap-to-open Anlas/tier capacity popover.* |
+| ![Prompt Studio — AI Prompt Composer Slide-Over Drawer](docs/screenshots/06-ai-prompt-composer.png) | ![Prompt Studio — Searchable Tag Wiki Catalog](docs/screenshots/07-tag-wiki-catalog.png) |
+| *Slide-over **AI Composer** compiling structured V5 prompts with specialist skills, retrieved V5 documentation excerpts, deterministic V5 auto-fixes, per-field Apply/Append, and one-click Apply All.* | *Built-in **Tag Wiki** browsing 450 distinct SFW tags across 20 categories plus V5 renames and pitfalls, inserting directly into the Base Prompt, UC, or individual character slots.* |
+
+| Selective Metadata Import (NovelAI V5 / A1111 / ComfyUI) | Settings — Branch Auto-Binding, Model Polling & AES-256-GCM Vault |
+| :---: | :---: |
+| ![Selective Metadata Import Modal — NovelAI V5 PNG](docs/screenshots/08-metadata-import-modal.png) | ![Settings — Provider Auto-Binding, Model Polling & AES-256-GCM Vault](docs/screenshots/04-settings-vault-themes.png) |
+| *Drop or browse an image to selectively import Positive Prompt, Undesired Content, V5 sampling settings, Characters (**Overwrite** or **Append**), Seed, weight cleanup, and reference attachment.* | *Tabbed **Studio Settings** assigning a direct or vault endpoint per image branch (`Gemini`, `OpenAI`, `NovelAI`) with live model polling, manual model pinning, and server-side **AES-256-GCM** key sealing.* |
+
+| Settings — Multi-Provider LLM Connections & Routing Toggles | Mobile View (`390×844`) & Live Anlas Popover |
+| :---: | :---: |
+| ![Settings — LLM Composer Connections & Conditional Routing Options](docs/screenshots/09-settings-llm-composer.png) | <img src="docs/screenshots/05-mobile-responsive-anlas.png" alt="Mobile view at 390 by 844 with live NovelAI Anlas and V5 Weekly Battery popover" width="240" /> |
+| *Configure **LLM Composer** presets (`OpenAI`, `Gemini`, `Claude`, `Ollama`, `Custom`, and more) with conditional per-provider routing toggles, model polling/pinning, and live connection probes.* | *Mobile view at 390 × 844 with a compact header and tap-to-open **NovelAI Opus Anlas** balance & **V5 Weekly Free Battery** popover.* |
 
 ---
 
@@ -255,7 +265,11 @@ flowchart LR
 │       ├── 02-novelai-v5-workbench.png
 │       ├── 03-canvas-hud-openai.png
 │       ├── 04-settings-vault-themes.png
-│       └── 05-mobile-responsive-anlas.png
+│       ├── 05-mobile-responsive-anlas.png
+│       ├── 06-ai-prompt-composer.png
+│       ├── 07-tag-wiki-catalog.png
+│       ├── 08-metadata-import-modal.png
+│       └── 09-settings-llm-composer.png
 ├── public/
 │   ├── index.html                     # Studio shell, Prompt Studio drawer, drop overlay, import modal & Settings
 │   ├── js/
