@@ -80,12 +80,12 @@ docker run -d \
 ## Features
 
 - **Selectable Studio UI Layout Themes**:
-  - Switch live in **Settings → Studio Layout Theme** between **1. Adaptive Optical Dock** (top viewfinder stage + morphing bottom parameter dock + right archive rail), **2. Three-Column Workbench** (dedicated left scrollable parameter inspector + full-height portrait stage), and **3. Canvas-First Floating HUD** (full-bleed darkroom canvas with a collapsible floating glass composer and parameter blades).
+  - Preview **Adaptive Optical Dock**, **Three-Column Workbench**, or **Canvas-First Floating HUD** in **Settings → Workspace**. Choose **Save Settings** to keep the layout or press `Esc` to go back. On phones and tablets, the controls stack below the preview and **Archive** opens as a drawer.
 - **Model-Aware Prompt & Parameter Dock**:
-  - Toggleable **Aspect Ratio** and **Resolution** dropdown selectors with live pixel dimension readouts (up to 14 ratios from `1:8` to `8:1` on Gemini; 10 ratios from `1:3` to `3:1` solved onto OpenAI's 16px pixel grid; 6 ratios solved onto NovelAI's 64px canvas presets; `512px`–`8K` on Gemini, `1K`–`4K` up to `3840x2160` on OpenAI, and `Small`/`Normal`/`Large`/`Wallpaper` on NovelAI).
+  - **Aspect Ratio** and **Resolution** dropdowns show live pixel dimensions. Pick **Auto** to leave either choice to the model. Choose from up to 14 ratios on Gemini (`512px`–`8K`), 10 ratios on OpenAI's 16px grid (`1K`–`4K`), and 6 ratios on NovelAI's 64px grid (`Small`/`Normal`/`Large`/`Wallpaper`).
   - Toggleable **Thinking / Complexity & Sampling** (`thinkingLevel` for Gemini; `complexity` planning tier for GPT-Image 2.5/2.6; `1..50` steps, `0.1`-step CFG guidance slider synced with direct numeric input, CFG rescale, seed lock/randomize, samplers, noise schedules, and canonical V5/V4.5 Undesired Content presets for NovelAI, with V5 Medium 14-step/Euler a constraints enforced).
   - **Auto-Detected Model Tools**: Exposes Google Web Search, Google Image Search, Responses API Web Search, native RGBA Alpha Transparency, Vector SVG output, NovelAI Quality Tags (`Standard` / `Light`), Variety+ (`skip_cfg_above_sigma=58`), and V5 Auto `"teXt:"` quote promotion only when the selected model supports them.
-  - **NovelAI V5 & V4.5 Specialized Suite**: Collapsible **Multi-Character Spatial Positioning** (up to **22 characters** on V5, **6** on V4.5) with a temporary interactive pin overlay drawn directly over the stage viewfinder (aspect-accurate bounds, pointer drag, 5×5 snap, keyboard nudging), **Precise Reference** (Character, Style, Character & Style, plus V5-only **Outfit Reference**, **`Prefer same outfit`**, and `0–5` Strength vs. V4.5 **`Fidelity` slider**), **Vibe Transfer** (up to 16 vibes with server-cached `/ai/encode-vibe`), and **Director Tools** (`Remove BG`, `Line Art`, `Sketch`, `Colorize`, `Emotion` across 24 moods, and `Declutter`).
+  - **NovelAI V5 & V4.5 Specialized Suite**: Collapsible **Multi-Character Spatial Positioning** (up to **22 characters** on V5, **6** on V4.5) with a temporary interactive pin overlay drawn directly over the stage viewfinder (aspect-accurate bounds, pointer drag, 5×5 grid guides, keyboard nudging), **Precise Reference** (Character, Style, Character & Style, plus V5-only **Outfit Reference**, **`Prefer same outfit`**, and `0–5` Strength vs. V4.5 **`Fidelity` slider**), **Vibe Transfer** (up to 16 vibes with server-cached `/ai/encode-vibe`), and **Director Tools** (`Remove BG`, `Line Art`, `Sketch`, `Colorize`, `Emotion` across 24 moods, and `Declutter`).
   - **Provider-Aware Stage Upscaling**: Dispatches dedicated neural **4× Upscale** (`POST /ai/upscale`) or `1.5×` Img2Img Enhance when NovelAI is active, and attaches the current stage frame as a reference image with a high-definition target resolution upscale prompt (`2K`, `4K`, or `8K`) when Google Gemini, OpenAI, or an associated custom endpoint is active.
   - **Batch Image Count & Reference Frame Strip**: Native `n` (`1..10`) on OpenAI, native `n_samples` (`1..4`) on NovelAI, and bounded parallel fan-out (`1..4`) on Gemini, plus full-window drag-and-drop, browse, clipboard paste, or **Use as Reference** uploads enforced against per-model limits (`0`, `3`, `14`, or `16` images).
 - **Full-Window Drag & Drop + Multi-Format Metadata Import**:
@@ -93,9 +93,9 @@ docker run -d \
   - Zero-dependency binary parser (`shared/image-metadata.js`) reads PNG (`tEXt`, `zTXt`, `iTXt`, `eXIf`), WebP (`EXIF`, `XMP`), JPEG (`APP1`, `COM`), and **NovelAI stealth alpha-channel** payloads (`stealth_pngcomp`, `stealth_pnginfo`, `stealth_rgbcomp`, `stealth_rgbinfo` via a pure-JS PNG scanline decoder immune to browser canvas LSB noise), normalizing **NovelAI V5/V4.5/V4/V3**, **Automatic1111/Forge**, and **ComfyUI** graphs.
   - Selective **Import Metadata** modal lets you toggle Positive Prompt, Negative Prompt/UC, Generation Settings, Characters (**Overwrite** or **Append**), and Seed—with optional V4.5/A1111 emphasis weight cleanup and reference attachment.
 - **AI Prompt Composer & Searchable Tag Wiki Catalog**:
-  - Slide-over **Prompt Studio** drawer (`AI Composer` and `# Tag Wiki` triggers in the prompt header) available across all three layout themes and mobile.
+  - Open **AI Composer** or **Tag Wiki** above the prompt. Use the arrow keys to switch tabs and `Esc` to return to the studio. **Lint current** checks the studio prompt against a NovelAI preset without an LLM connection.
   - **LLM Prompt Composer** (`server/prompt-composer/index.js`): indexes the bundled NovelAI V5 official/community prompt guides (`docs/prompt-guides/novelai-v5/`) alongside the verified tag catalog, offering 4 target presets (`NovelAI V5`, `NovelAI V4.5`, `Gemini`, `OpenAI`), 7 auto-detected specialist skills, `Compile` / `Refine` / `Diagnose` modes, 3 context budgets, an offline deterministic V5 linter/auto-fixer, per-field Apply/Append actions, and 1-step Undo rollback.
-  - **Tag Wiki Catalog** (`shared/tag-catalog.js`, `docs/TAG_WIKI_CATALOG.md`): 457 SFW Danbooru & Gelbooru tags across 20 categories plus 9 official NovelAI V5 pipe-tag renames and 25 tag pitfalls, with instant search, category filters, and click-to-insert into Base Prompt, Undesired Content, or any active Character slot.
+  - **Tag Wiki Catalog** (`shared/tag-catalog.js`, `docs/TAG_WIKI_CATALOG.md`): Search 450 distinct SFW Danbooru & Gelbooru tags across 457 entries in 20 categories or browse 9 official NovelAI V5 renames and 25 pitfalls. Choose **Insert into**, click a tag to add it, then click again to remove it. NovelAI adds character slots and, where supported, Undesired Content.
 - **Multi-Transport Backend Router, Branch Auto-Binding, Model Polling & Encrypted Vault**:
   - **Direct Auto / Direct Gemini / Direct OpenAI / Direct NovelAI** modes, ad-hoc **Custom API Gateway** mode, and **Saved Custom Endpoints** sealed in a server-side **`AES-256-GCM` Encrypted Key Vault** (`server/vault.js`), allowing 1-click switching across custom proxies while preserving provider-specific layouts (including NovelAI's full toolset on custom NovelAI endpoints).
   - **Per-Branch Connection Auto-Binding**: Assign a direct or saved endpoint per image branch (`Gemini`, `OpenAI`, `NovelAI`) in Settings so switching model branches automatically activates its bound connection.
@@ -106,11 +106,11 @@ docker run -d \
   - Binary NovelAI `POST /ai/generate-image`, `/ai/augment-image`, and `/ai/upscale` handling with zero-dependency Central Directory + Deflate ZIP extraction (`server/unzip.js`).
 - **Subscription Quota, Anlas Hover/Tap Tracker & Server Stats**:
   - Tracks **NovelAI Account Tiers** (`Opus`, `Scroll`, `Tablet`, `Paper`), live subscription + purchased Anlas **account balance**, V5 Weekly Free Battery `%` (`GET /user/subscription`), and **estimated** per-generation/per-tool Anlas costs (`shared/anlas.js`), revealing quota `%` left and estimated remaining images on **desktop mouse hover** or **mobile finger tap**.
-  - Supports **ChatGPT Pro / Business** and **Google AI Pro / Ultra** claimed monthly API credit tracking, including live OpenAI Organization billing-cycle image count and USD spend queries (`/v1/organization/usage/images` and `/v1/organization/costs` via an optional `sk-admin-…` key) plus runtime generation counts since server startup in **Settings → Stats**.
+  - Supports **ChatGPT Pro / Business** and **Google AI Pro / Ultra** claimed monthly API credit tracking, including live OpenAI Organization billing-cycle image count and USD spend queries (`/v1/organization/usage/images` and `/v1/organization/costs` via an optional `sk-admin-…` key) plus runtime generation counts since server startup in **Settings → Storage & Stats**.
 - **Cross-Session Persistent History, Categorization & Macro Downloads**:
   - Stores binary images on disk (`data/images/`) with magic-byte MIME and pixel-dimension sniffing, indexed in WAL-mode `bun:sqlite` (`data/history.sqlite`).
   - Optional **Date Marking & Session Categorization** groups archive frames by calendar date (default) or user-defined custom categories persisted in SQLite (`PATCH /api/history/:id`).
-  - Optional **Custom Download Naming Format** expands date and metadata macros (`{date}`, `{time}`, `{YYYY}`, `{MM}`, `{DD}`, `{HH}`, `{mm}`, `{ss}`, `{timestamp}`, `{provider}`, `{model}`, `{category}`, `{ratio}`, `{resolution}`, `{prompt}`, `{index}`, `{id}`) across both single-image downloads and deduplicated **Download All (`.zip`)** session archives, paired with inline two-step **Delete History**.
+  - In **Settings → Archive & Naming**, customize single-image and **Session ZIP** filenames with date and metadata macros (`{date}`, `{time}`, `{YYYY}`, `{MM}`, `{DD}`, `{HH}`, `{mm}`, `{ss}`, `{timestamp}`, `{provider}`, `{model}`, `{category}`, `{ratio}`, `{resolution}`, `{prompt}`, `{index}`, `{id}`). Clearing the entire archive takes two steps in **Settings → Storage & Stats**.
 - **Credential Hygiene**:
   - Saved image endpoint and LLM connection keys are encrypted on the server (`AES-256-GCM`) so browser clients only hold opaque profile IDs (`ep_…`, `llm_…`) and non-reversible masked hints (`pst-••••8a3f`). Tokens remembered in the browser use `localStorage` (otherwise `sessionStorage`) and are never written to SQLite or server logs.
 
@@ -222,7 +222,7 @@ flowchart LR
 | `GET /api/prompt-composer/skills` | Lists Prompt Composer target presets, specialist skills, indexed V5 guide sections, and modes. |
 | `POST /api/prompt-composer/compose` | Compiles, refines, or diagnoses a prompt via the selected LLM grounded in V5 docs and the tag catalog, then runs deterministic V5 linting. |
 | `POST /api/prompt-composer/lint` | Runs the offline deterministic NovelAI V5 prompt linter and auto-fixer without calling an LLM. |
-| `GET /api/tag-catalog` | Lists or searches the 457-tag Danbooru/Gelbooru catalog, categories, V5 renames, and pitfalls (`?q=&category=&limit=`). |
+| `GET /api/tag-catalog` | Lists or searches the 457-entry Danbooru/Gelbooru catalog, categories, V5 renames, and pitfalls (`?q=&category=&limit=`). |
 | `GET /api/models` | Returns canonical provider definitions and the 17 model registry entries (including 2 legacy, gateway-specific OpenAI IDs) from `shared/models.js`. |
 | `POST /api/generate` | Validates capabilities, solves pixel dimensions, routes upstream (`gemini`, `openai`, `novelai`), persists output frames, and returns history records + `routeMeta`. |
 | `POST /api/novelai/augment` | Runs NovelAI Director Tools (`bg-removal`, `lineart`, `sketch`, `colorize`, `emotion`, `declutter`) on a stage frame and persists the output. |
@@ -247,7 +247,7 @@ flowchart LR
 │   ├── API_ROUTING_ARCHITECTURE.md    # Deep-dive on upstream transports and payload schemas
 │   ├── UI_UX_DESIGN_SPEC.md           # Design tokens, responsive breakpoints, and interaction contracts
 │   ├── UPGRADE_DESIGN_AND_ARCHITECTURE.md # Master spec for Vault v2, stage pin overlay, metadata import & Prompt Composer
-│   ├── TAG_WIKI_CATALOG.md            # Human-readable Danbooru & Gelbooru tag wiki catalog (457 SFW tags)
+│   ├── TAG_WIKI_CATALOG.md            # Human-readable Danbooru & Gelbooru tag wiki catalog (457 SFW entries)
 │   ├── HANDOFF.md                     # Upgrade completion handoff and verification summary
 │   ├── prompt-guides/novelai-v5/      # Bundled NovelAI V5 project instructions, UC presets, artist shortlist & positioning docs
 │   └── screenshots/                   # Frontend showcase screenshots embedded in README.md
@@ -288,7 +288,7 @@ flowchart LR
 │   ├── models.js                      # Isomorphic model registry, LLM presets & OpenAI 16px / NovelAI 64px solvers
 │   ├── novelai-presets.js             # Canonical NovelAI V5/V4.5 UC presets, quality tags & prompt helpers
 │   ├── image-metadata.js              # Zero-dep PNG/WebP/JPEG + NovelAI stealth alpha, A1111 & ComfyUI parser
-│   ├── tag-catalog.js                 # Searchable 457-tag Danbooru/Gelbooru catalog, V5 renames & pitfalls
+│   ├── tag-catalog.js                 # Searchable 457-entry Danbooru/Gelbooru catalog, V5 renames & pitfalls
 │   ├── anlas.js                       # NovelAI V5/V4.5 Anlas cost estimator & Opus/Tablet tier capacity calculator
 │   └── naming.js                      # Isomorphic download filename macro formatter & date grouping helpers
 └── tests/

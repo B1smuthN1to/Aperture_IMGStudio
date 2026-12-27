@@ -117,13 +117,6 @@ export async function parseImageMetadataFromFile(file) {
   });
 }
 
-function setHidden(el, hidden) {
-  if (!el) return;
-  el.hidden = hidden;
-  if (hidden) el.setAttribute("hidden", "");
-  else el.removeAttribute("hidden");
-}
-
 function createChipEl(label, value) {
   const span = document.createElement("span");
   span.className = "meta-setting-chip";
@@ -144,7 +137,7 @@ export function createDropAndImportController({
   selectProvider,
   selectModel,
   renderAllCapabilityControls,
-  updatePromptCharCount,
+  setComposerPrompt,
   onCharactersImported,
   showToast,
   isOtherModalOpen = () => false,
@@ -152,6 +145,7 @@ export function createDropAndImportController({
   const els = {
     overlay: document.getElementById("window-drop-overlay"),
     zoneRef: document.getElementById("drop-zone-reference"),
+    addImages: document.getElementById("ref-dropzone"),
     zoneMeta: document.getElementById("drop-zone-metadata"),
     zoneRefSub: document.getElementById("drop-zone-ref-sub"),
     importMetaBtn: document.getElementById("import-metadata-btn"),
@@ -206,11 +200,12 @@ export function createDropAndImportController({
   };
 
   let dragDepth = 0;
-  let activeSession = null; // { file, allFiles, parsed, thumbUrl }
+  let inspectionId = 0;
+  let activeSession = null;
   let lastTriggerEl = null;
 
   function isModalOpen() {
-    return Boolean(els.modal && !els.modal.hidden && els.modal.classList.contains("is-open"));
+    return !els.modal.hidden;
   }
 
   function clearZoneHighlights() {
@@ -234,18 +229,13 @@ export function createDropAndImportController({
         : `${state.referenceImages.length} / ${maxRef} slots used · ${modelCap.name}`;
     }
 
-    setHidden(els.overlay, false);
-    els.overlay.classList.add("is-visible");
-    els.overlay.setAttribute("aria-hidden", "false");
+    els.overlay.hidden = false;
   }
 
   function hideDropOverlay() {
     dragDepth = 0;
     clearZoneHighlights();
-    if (!els.overlay) return;
-    els.overlay.classList.remove("is-visible");
-    setHidden(els.overlay, true);
-    els.overlay.setAttribute("aria-hidden", "true");
+    els.overlay.hidden = true;
   }
 
   function hasImportableSettings(parsed) {
@@ -288,12 +278,7 @@ export function createDropAndImportController({
       els.applyBtn.disabled = chosen.length === 0;
     }
 
-    if (els.charModeWrap) {
-      els.charModeWrap.classList.toggle(
-        "is-disabled",
-        !(els.chkCharacters?.checked && !els.chkCharacters.disabled)
-      );
-    }
+    els.charModeWrap.disabled = !els.chkCharacters.checked || els.chkCharacters.disabled;
   }
 
   function populateModal(file, parsed) {
@@ -335,10 +320,8 @@ export function createDropAndImportController({
           p.textContent = msg;
           els.warningsBox.appendChild(p);
         }
-        setHidden(els.warningsBox, false);
-      } else {
-        setHidden(els.warningsBox, true);
       }
+      els.warningsBox.hidden = !warnings.length;
     }
 
     // 1. Positive Prompt
@@ -446,7 +429,7 @@ export function createDropAndImportController({
     }
     const overwriteRadio = els.modal?.querySelector('input[name="meta-char-mode"][value="overwrite"]');
     if (overwriteRadio) overwriteRadio.checked = true;
-    setHidden(els.charModeWrap, !hasChars);
+    els.charModeWrap.hidden = !hasChars;
 
     if (els.previewCharacters) {
       els.previewCharacters.innerHTML = "";
@@ -531,48 +514,22 @@ export function createDropAndImportController({
 
   function openModal(file, parsed) {
     if (!els.modal) return;
-    lastTriggerEl = document.activeElement;
+    lastTriggerEl = document.activeElement === document.body ? els.importMetaBtn : document.activeElement;
     populateModal(file, parsed);
-
-    if (els.backdrop) {
-      setHidden(els.backdrop, false);
-      els.backdrop.classList.add("is-open");
-      els.backdrop.setAttribute("aria-hidden", "false");
-    }
-    setHidden(els.modal, false);
-    els.modal.classList.add("is-open");
-    els.modal.setAttribute("aria-hidden", "false");
-    document.body?.classList.add("modal-open");
-
-    window.requestAnimationFrame(() => {
-      (els.applyBtn && !els.applyBtn.disabled ? els.applyBtn : els.closeBtn || els.modal).focus();
-    });
+    els.backdrop.hidden = false;
+    els.modal.hidden = false;
+    els.modal.querySelector(".modal-body").scrollTop = 0;
+    els.form.scrollTop = 0;
+    els.closeBtn.focus({ preventScroll: true });
   }
 
   function closeModal() {
-    if (!els.modal) return;
-    els.modal.classList.remove("is-open");
-    setHidden(els.modal, true);
-    els.modal.setAttribute("aria-hidden", "true");
-
-    if (els.backdrop) {
-      els.backdrop.classList.remove("is-open");
-      setHidden(els.backdrop, true);
-      els.backdrop.setAttribute("aria-hidden", "true");
-    }
-
-    if (!isOtherModalOpen()) {
-      document.body?.classList.remove("modal-open");
-    }
-
-    if (activeSession?.thumbUrl) {
-      URL.revokeObjectURL(activeSession.thumbUrl);
-    }
+    if (!isModalOpen()) return;
+    els.modal.hidden = true;
+    els.backdrop.hidden = true;
+    URL.revokeObjectURL(activeSession.thumbUrl);
     activeSession = null;
-
-    if (lastTriggerEl && typeof lastTriggerEl.focus === "function" && document.contains(lastTriggerEl)) {
-      lastTriggerEl.focus();
-    }
+    lastTriggerEl.focus({ preventScroll: true });
     lastTriggerEl = null;
   }
 
@@ -659,9 +616,7 @@ export function createDropAndImportController({
       const nextPrompt = doCleanWeights
         ? cleanEmphasisWeights(parsed.positivePrompt)
         : parsed.positivePrompt;
-      state.prompt = nextPrompt;
-      const promptInput = document.getElementById("prompt-input");
-      if (promptInput) promptInput.value = nextPrompt;
+      setComposerPrompt(nextPrompt);
       applied.push("positive prompt");
     }
 
@@ -710,7 +665,6 @@ export function createDropAndImportController({
     }
 
     renderAllCapabilityControls();
-    updatePromptCharCount();
     if (doChars && typeof onCharactersImported === "function") {
       onCharactersImported();
     }
@@ -737,8 +691,10 @@ export function createDropAndImportController({
       return;
     }
 
+    const id = ++inspectionId;
     try {
       const parsed = await parseImageMetadataFromFile(file);
+      if (id !== inspectionId || isOtherModalOpen()) return;
       if (parsed && parsed.detected) {
         openModal(file, parsed);
         if (allFiles.length > 1) {
@@ -766,6 +722,7 @@ export function createDropAndImportController({
         }
       );
     } catch (err) {
+      if (id !== inspectionId) return;
       showToast(`Failed to inspect image metadata: ${err?.message || "unreadable image"}`, {
         tone: "error",
       });
@@ -784,8 +741,12 @@ export function createDropAndImportController({
     });
 
     window.addEventListener("dragover", (e) => {
-      if (!hasFileTransfer(e) || isOtherModalOpen() || isModalOpen()) return;
+      if (!hasFileTransfer(e)) return;
       e.preventDefault();
+      if (isOtherModalOpen() || isModalOpen()) {
+        e.dataTransfer.dropEffect = "none";
+        return;
+      }
       if (e.dataTransfer) {
         e.dataTransfer.dropEffect = "copy";
       }
@@ -812,13 +773,10 @@ export function createDropAndImportController({
       if (!hasFileTransfer(e) && !overlayWasOpen) return;
       e.preventDefault();
 
-      const droppedOnRef = Boolean(
-        els.zoneRef && e.target instanceof Node && els.zoneRef.contains(e.target)
-      );
-      const droppedOnMeta = Boolean(
-        els.zoneMeta && e.target instanceof Node && els.zoneMeta.contains(e.target)
-      );
       hideDropOverlay();
+      if (isOtherModalOpen() || isModalOpen()) return;
+      const droppedOnRef = els.zoneRef.contains(e.target) || els.addImages.contains(e.target);
+      const droppedOnMeta = els.zoneMeta.contains(e.target);
 
       const files = Array.from(e.dataTransfer?.files || []);
       if (files.length === 0) return;
@@ -925,7 +883,7 @@ export function createDropAndImportController({
       if (isModalOpen()) {
         e.preventDefault();
         closeModal();
-      } else if (els.overlay && !els.overlay.hidden) {
+      } else if (!els.overlay.hidden) {
         e.preventDefault();
         hideDropOverlay();
       }

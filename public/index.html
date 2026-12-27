@@ -44,7 +44,7 @@
         <div id="provider-tabs" class="provider-tabs" role="group" aria-label="Image generation provider">
           <button
             type="button"
-            class="provider-tab is-active"
+            class="provider-tab"
             data-provider="gemini"
             aria-pressed="true"
           >
@@ -76,19 +76,30 @@
           <select id="model-select" class="model-select">
             <option value="gemini-nano-banana-3">Gemini Nano Banana 3</option>
           </select>
-          <span id="model-tier-badge" class="tier-badge">Flagship</span>
+          <details id="model-info" class="model-info">
+            <summary aria-label="Model details" title="Model details">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 7v.5"></path>
+              </svg>
+            </summary>
+            <div class="model-info-panel">
+              <strong id="model-info-name"></strong>
+              <span id="model-tier-badge" class="tier-badge"></span>
+              <p id="model-description-bar"></p>
+            </div>
+          </details>
         </div>
       </div>
 
       <div class="header-actions-cluster">
-        <div class="saved-ep-switcher-wrap">
+        <div class="saved-ep-switcher-wrap" hidden>
           <label for="saved-endpoint-switcher" class="sr-only">Active Endpoint Profile</label>
           <select
             id="saved-endpoint-switcher"
             class="saved-endpoint-switcher"
             title="Switch between Direct API routing and Server-Vault Saved Custom Endpoints"
           >
-            <option value="">Routing: Direct / Default</option>
+            <option value="">Default route</option>
           </select>
         </div>
 
@@ -102,10 +113,8 @@
             aria-controls="header-quota-popover"
             title="Hover or tap to inspect remaining quota percentage, Anlas cost breakdown, and estimated remaining images"
           >
+            <span id="header-quota-tier" class="quota-tier" hidden></span>
             <span id="header-quota-label" class="header-quota-label">Quota</span>
-            <span class="header-quota-track" aria-hidden="true">
-              <span id="header-quota-fill" class="header-quota-fill" style="width:100%"></span>
-            </span>
             <span id="header-anlas-cost-badge" class="header-cost-badge" hidden>0 A</span>
           </button>
 
@@ -127,22 +136,7 @@
           data-tone="warning"
           title="Configure API endpoint routing and authentication tokens"
         >
-          Direct Gemini · No Key
-        </button>
-        <button
-          type="button"
-          id="download-session-btn"
-          class="header-btn"
-          title="Download all images generated in this session (.zip)"
-          disabled
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <line x1="12" y1="15" x2="12" y2="3"></line>
-          </svg>
-          <span class="header-btn-label">Download All</span>
-          <span id="session-count-badge" class="count-badge">0</span>
+          Add key
         </button>
 
         <button
@@ -152,7 +146,7 @@
           aria-label="Open Studio Settings"
           aria-haspopup="dialog"
           aria-controls="settings-modal"
-          title="Routing &amp; API Settings"
+          title="Studio Settings"
         >
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
@@ -176,6 +170,7 @@
             <line x1="18" y1="12" x2="18.01" y2="12"></line>
             <line x1="18" y1="16" x2="18.01" y2="16"></line>
           </svg>
+          <span class="archive-toggle-label">Archive</span>
         </button>
       </div>
     </header>
@@ -192,7 +187,7 @@
           <!-- Stage Header / Optical Toolbar -->
           <div class="stage-toolbar">
             <div class="stage-toolbar-left">
-              <div class="zoom-control-group" role="group" aria-label="Zoom controls">
+              <div id="zoom-controls" class="zoom-control-group" role="group" aria-label="Zoom controls" hidden>
                 <button
                   type="button"
                   id="zoom-out-btn"
@@ -228,6 +223,7 @@
               <button
                 type="button"
                 id="toggle-checkerboard-btn"
+                aria-label="Alpha grid"
                 class="stage-tool-btn stage-tool-pill"
                 aria-pressed="false"
                 title="Toggle alpha transparency checkerboard backdrop"
@@ -243,6 +239,7 @@
               <button
                 type="button"
                 id="stage-pin-toggle-btn"
+                aria-label="Spatial pins"
                 class="stage-tool-btn stage-tool-pill is-nai-tool"
                 aria-pressed="false"
                 title="Toggle temporary Multi-Character spatial pin overlay directly on preview canvas"
@@ -265,7 +262,7 @@
               </div>
             </div>
 
-            <div class="stage-toolbar-right">
+            <div id="preview-actions" class="stage-toolbar-right" hidden>
               <!-- Provider-Aware Upscale Split-Control (Neural 4x for NovelAI; Prompt-Driven Target Resolution for Gemini/OpenAI/Custom) -->
               <div id="stage-upscale-group" class="stage-upscale-group">
                 <label for="upscale-option-select" class="sr-only">Upscale target resolution or method</label>
@@ -287,6 +284,7 @@
               <button
                 type="button"
                 id="use-as-ref-btn"
+                aria-label="Use as reference"
                 class="stage-tool-btn stage-tool-pill"
                 title="Attach current frame as a Reference Image for editing"
                 disabled
@@ -302,6 +300,7 @@
               <button
                 type="button"
                 id="download-current-btn"
+                aria-label="Download image"
                 class="stage-tool-btn stage-tool-pill"
                 title="Download current preview image"
                 disabled
@@ -321,7 +320,7 @@
             <span id="nai-director-active-label" class="mono-badge">Director: Emotion</span>
             <select id="nai-director-emotion-select" class="compact-select" aria-label="Character emotion mood"></select>
             <label class="micro-field-label" for="nai-director-defry-select">Defry:</label>
-            <select id="nai-director-defry-select" class="compact-select" style="max-width:74px">
+            <select id="nai-director-defry-select" class="compact-select">
               <option value="0" selected>0 (Strong)</option>
               <option value="1">1</option>
               <option value="2">2</option>
@@ -332,6 +331,7 @@
             <input
               type="text"
               id="nai-director-prompt-input"
+              aria-label="Director guidance tags"
               class="compact-input"
               placeholder="Optional guidance tags (e.g. red hair, smiling)…"
             >
@@ -356,23 +356,21 @@
                   <line x1="32" y1="24" x2="35" y2="24"></line>
                 </svg>
               </div>
-              <h2 class="empty-stage-title">Darkroom Stage Ready</h2>
-              <p class="empty-stage-desc">
-                Compose a prompt below or select a persisted frame from the archive. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to expose.
-              </p>
+              <h2 class="empty-stage-title">Your preview will appear here</h2>
+              <p class="empty-stage-desc">Start with a prompt, drop an image, or open a frame from the archive.</p>
             </div>
 
             <!-- Zoomable / Scrollable Image Viewport -->
-            <div id="preview-viewport" class="preview-viewport" hidden>
+            <div id="preview-viewport" class="preview-viewport" tabindex="0" role="region" aria-label="Image preview. Use plus or minus to zoom and arrow keys to browse a batch." hidden>
               <img id="preview-image" class="preview-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Generated studio frame">
             </div>
 
             <!-- Temporary Interactive Multi-Character Spatial Pin Overlay (NovelAI) -->
-            <div id="stage-pin-overlay" class="stage-pin-overlay" role="region" aria-label="Interactive Character Spatial Pin Overlay" aria-hidden="true" hidden>
+            <div id="stage-pin-overlay" class="stage-pin-overlay" role="region" aria-label="Character positions" hidden>
               <div id="stage-pin-hud" class="stage-pin-hud">
                 <span class="stage-pin-hud-title">Spatial Pins</span>
                 <div id="stage-pin-pills" class="stage-pin-pills"></div>
-                <span id="stage-pin-coords-readout" class="stage-pin-coords-readout">Click canvas to place C1</span>
+                <span id="stage-pin-coords-readout" class="stage-pin-coords-readout"></span>
                 <button type="button" id="stage-pin-add-btn" class="mini-btn">+ Pin</button>
                 <button type="button" id="stage-pin-done-btn" class="mini-btn is-accent-btn">Done</button>
               </div>
@@ -431,9 +429,7 @@
           <div id="preview-batch-strip" class="preview-batch-strip" aria-label="Batch frames filmstrip" hidden></div>
 
           <!-- Frame EXIF / Telemetry Metadata Readout -->
-          <div id="preview-meta-bar" class="preview-meta-bar" aria-live="polite">
-            <span class="meta-placeholder">No active exposure selected</span>
-          </div>
+          <div id="preview-meta-bar" class="preview-meta-bar" aria-live="polite" hidden></div>
 
           <!-- Revised Prompt / Model Notes / Google Search Grounding Panel -->
           <div id="preview-notes-panel" class="preview-notes-panel" hidden></div>
@@ -444,34 +440,12 @@
              ─────────────────────────────────────────────────────────────── -->
         <section class="controls-dock" aria-label="Prompt and Model Capability Controls">
           <form id="generation-form" class="generation-form" novalidate>
-            <!-- Selected Model Capability Readout -->
-            <div class="dock-top-bar">
-              <div id="model-description-bar" class="model-description-bar">
-                Latest multimodal image generator &amp; editor with native alpha transparency, 1K–8K resolution, visual thinking, and Google Web/Image Search grounding.
-              </div>
-              <button
-                type="button"
-                id="hud-toggle-params-btn"
-                class="mini-btn hud-only-toggle"
-                aria-expanded="true"
-                title="Show or collapse floating parameter blades"
-              >Parameters ▾</button>
-            </div>
-
-            <!-- NovelAI Adaptive Sub-Tabs (Visible when NovelAI active) -->
-            <div id="nai-subtabs-bar" class="nai-subtabs-bar" role="tablist" aria-label="NovelAI tool sections" hidden>
-              <button type="button" class="nai-subtab is-active" data-nai-tab="all">All Controls</button>
-              <button type="button" class="nai-subtab" data-nai-tab="chars">Characters (<span id="nai-char-tab-count">0/22</span>)</button>
-              <button type="button" class="nai-subtab" data-nai-tab="refs">Precise &amp; Vibe Ref</button>
-              <button type="button" class="nai-subtab" data-nai-tab="sampler">Sampler &amp; Steps</button>
-              <span id="nai-version-diff-badge" class="nai-version-diff-badge">V5 · 32-ch VAE · 1.5× Anlas</span>
-            </div>
-
             <!-- Prompt Composer Row -->
             <div class="prompt-deck">
               <div class="prompt-field-wrap">
                 <div class="prompt-field-header">
-                  <label for="prompt-input" class="section-micro-label">Prompt Specification</label>
+                  <label for="prompt-input" class="section-micro-label">Prompt</label>
+                  <span id="prompt-char-count" class="mono-readout">0 / 32,000</span>
                   <div class="prompt-header-actions">
                     <button
                       type="button"
@@ -492,21 +466,21 @@
                       class="mini-btn prompt-studio-trigger prompt-studio-trigger--wiki"
                       aria-controls="prompt-studio-drawer"
                       aria-expanded="false"
-                      title="Browse searchable Danbooru & Gelbooru Tag Wiki Catalog (457 verified tags)"
-                    ># Tag Wiki</button>
+                      title="Search Danbooru and Gelbooru tags by name or description"
+                    >Tag Wiki</button>
                     <button
                       type="button"
                       id="import-metadata-btn"
                       class="mini-btn prompt-meta-import-btn"
                       title="Extract prompt, UC, characters, settings & seed from a PNG/WebP/JPEG image"
-                    >Import Metadata</button>
+                    >Import metadata</button>
                     <input
                       type="file"
                       id="metadata-file-input"
                       accept="image/png,image/jpeg,image/webp"
                       hidden
                     >
-                    <span id="prompt-char-count" class="mono-readout">0 / 32,000</span>
+                    <button type="button" id="hud-toggle-params-btn" class="mini-btn hud-only-toggle" aria-expanded="false" aria-controls="generation-parameters">Show parameters</button>
                   </div>
                 </div>
                 <textarea
@@ -514,13 +488,14 @@
                   class="prompt-textarea"
                   rows="2"
                   maxlength="32000"
-                  placeholder="Describe subject, optical lighting, focal length, materials, typography, or edits to attached reference frames…"
+                  placeholder="Describe the image or how to edit a reference…"
                 ></textarea>
 
                 <!-- NovelAI Undesired Content (Negative Prompt) -->
+                <p id="nai-medium-note" class="control-muted-note" hidden>Medium uses fixed undesired content. Switch to Full or Curated for custom negatives and Precise Reference.</p>
                 <div id="nai-uc-field" class="nai-uc-field" hidden>
                   <div class="prompt-field-header">
-                    <label for="nai-uc-input" class="section-micro-label is-uc-label">Undesired Content (UC)</label>
+                    <label for="nai-uc-input" class="section-micro-label is-uc-label">Undesired content</label>
                     <select id="nai-uc-preset-select" class="uc-preset-select" aria-label="Undesired Content Preset">
                       <option value="0">Preset: Heavy</option>
                       <option value="1" selected>Preset: Light</option>
@@ -534,7 +509,7 @@
                     class="prompt-textarea nai-uc-textarea"
                     rows="1"
                     maxlength="16000"
-                    placeholder="Tags or elements to exclude (e.g. lowres, bad anatomy, extra digits, watermark)…"
+                    placeholder="What should the image avoid?"
                   ></textarea>
                 </div>
               </div>
@@ -556,11 +531,12 @@
               </div>
             </div>
 
+            <div id="generation-parameters" class="generation-parameters">
             <!-- Reference Image Upload Strip -->
             <div id="ref-upload-section" class="ref-upload-section">
               <div class="ref-section-header">
                 <div class="ref-title-group">
-                  <span class="section-micro-label">Reference Frames</span>
+                  <span class="section-micro-label">References</span>
                   <span id="ref-count-badge" class="mono-badge">0 / 14</span>
                 </div>
                 <button type="button" id="ref-clear-btn" class="text-btn" hidden>Clear All</button>
@@ -571,20 +547,19 @@
               </p>
 
               <div class="ref-upload-row">
-                <div
+                <button
+                  type="button"
                   id="ref-dropzone"
                   class="ref-dropzone"
-                  role="button"
-                  tabindex="0"
-                  aria-label="Drop reference images here or browse files"
+                  aria-label="Add reference images"
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                     <polyline points="17 8 12 3 7 8"></polyline>
                     <line x1="12" y1="3" x2="12" y2="15"></line>
                   </svg>
-                  <span class="ref-dropzone-text">Drop PNG / JPEG / WebP or <strong>Browse</strong></span>
-                </div>
+                  <span class="ref-dropzone-text"><strong>Add images</strong> · PNG, JPEG, WebP</span>
+                </button>
 
                 <input
                   type="file"
@@ -602,18 +577,7 @@
             <div class="param-grid">
               <!-- 1. Aspect Ratio -->
               <div id="aspect-ratio-control-group" class="control-card control-card--ratios">
-                <div class="control-card-header">
-                  <div class="toggle-label-wrap">
-                    <input
-                      type="checkbox"
-                      id="toggle-aspect-ratio"
-                      class="studio-switch"
-                      checked
-                    >
-                    <label for="toggle-aspect-ratio" class="control-card-title">Aspect Ratio</label>
-                  </div>
-                  <span id="aspect-ratio-auto-badge" class="control-auto-note mono" hidden>Auto</span>
-                </div>
+                <label for="aspect-ratio-select" class="control-card-title">Aspect ratio</label>
                 <div id="aspect-ratio-options" class="param-select-row">
                   <span id="aspect-ratio-preview-icon" class="param-ratio-glyph" aria-hidden="true"></span>
                   <select
@@ -627,15 +591,7 @@
               <!-- 2. Resolution -->
               <div id="resolution-control-group" class="control-card control-card--resolution">
                 <div class="control-card-header">
-                  <div class="toggle-label-wrap">
-                    <input
-                      type="checkbox"
-                      id="toggle-resolution"
-                      class="studio-switch"
-                      checked
-                    >
-                    <label for="toggle-resolution" class="control-card-title">Resolution</label>
-                  </div>
+                  <label for="resolution-select" class="control-card-title">Resolution</label>
                   <span id="resolved-dimensions-hint" class="mono-hint">1024×1024</span>
                 </div>
                 <div id="resolution-options" class="param-select-row">
@@ -644,52 +600,35 @@
                     class="studio-select studio-select--param"
                     aria-label="Resolution Tier"
                   ></select>
-                  <span id="resolution-auto-badge" class="control-auto-note mono" hidden>Auto</span>
                 </div>
               </div>
 
               <!-- 3. Thinking Level / Complexity -->
               <div id="thinking-control-group" class="control-card control-card--thinking">
-                <div class="control-card-header">
-                  <div class="toggle-label-wrap">
-                    <input
-                      type="checkbox"
-                      id="toggle-thinking"
-                      class="studio-switch"
-                      checked
-                    >
-                    <label for="toggle-thinking" class="control-card-title">Thinking Level</label>
-                  </div>
-                </div>
+                <span id="thinking-label" class="control-card-title">Thinking</span>
                 <div
                   id="thinking-options"
                   class="chip-group"
                   role="group"
-                  aria-label="Thinking Level Options"
+                  aria-labelledby="thinking-label"
                 ></div>
               </div>
 
               <!-- 4. Detected Model Tools -->
               <div id="tools-control-group" class="control-card control-card--tools">
-                <div class="control-card-header">
-                  <span class="control-card-title">Model Tools</span>
-                  <span class="micro-tag">Detected</span>
-                </div>
+                <span class="control-card-title">Model tools</span>
                 <div
                   id="tools-options"
                   class="chip-group chip-group--tools"
                   role="group"
                   aria-label="Auxiliary Model Tools"
                 ></div>
-                <p id="tools-empty-note" class="control-muted-note" hidden>
-                  No auxiliary tools supported by this model
-                </p>
               </div>
 
               <!-- 5. Image Count -->
               <div id="image-count-control-group" class="control-card control-card--count">
                 <div class="control-card-header">
-                  <label for="image-count-input" class="control-card-title">Image Count</label>
+                  <label for="image-count-input" class="control-card-title">Images</label>
                   <span id="image-count-max-hint" class="mono-hint">Max 4</span>
                 </div>
                 <div class="stepper-control">
@@ -719,12 +658,17 @@
             </div>
 
             <!-- NovelAI V5 / V4.5 Specialized Tool Panels -->
+            <div id="nai-subtabs-bar" class="nai-subtabs-bar" role="group" aria-label="Show NovelAI controls" hidden>
+              <button type="button" class="nai-subtab" data-nai-tab="all">All</button>
+              <button type="button" class="nai-subtab" data-nai-tab="sampler">Sampling</button>
+              <button type="button" class="nai-subtab" data-nai-tab="refs">Reference mode</button>
+              <button type="button" class="nai-subtab" data-nai-tab="chars">Characters (<span id="nai-char-tab-count">0</span>)</button>
+            </div>
             <div id="nai-advanced-grid" class="nai-advanced-grid" hidden>
               <!-- Card A: Sampler, Steps, CFG (0.1 + Exact Input), Rescale & Seed -->
               <div id="nai-panel-sampler" class="control-card nai-tool-card">
                 <div class="control-card-header">
-                  <span class="control-card-title">Steps, Guidance &amp; Sampler</span>
-                  <span id="nai-steps-readout" class="mono-hint">28 steps · CFG 5.0</span>
+                  <span class="control-card-title">Sampling</span>
                 </div>
                 <div class="nai-sliders-row">
                   <label class="nai-slider-field" for="nai-steps-input">
@@ -744,14 +688,14 @@
                         class="nai-num-input"
                         min="0"
                         max="15"
-                        step="0.1"
+                        step="0.01"
                         value="5.0"
                         inputmode="decimal"
                         title="Type an exact CFG value (0.0 – 15.0)"
                       >
                     </div>
                     <div class="nai-cfg-combo">
-                      <input type="range" id="nai-scale-input" min="1" max="10" step="0.1" value="5.0">
+                      <input type="range" id="nai-scale-input" min="0" max="15" step="0.1" value="5.0">
                     </div>
                   </div>
                 </div>
@@ -783,7 +727,7 @@
                 </div>
                 <div class="form-grid-2">
                   <select id="nai-sampler-select" class="compact-select" aria-label="NovelAI Sampler">
-                    <option value="k_euler_ancestral" selected>Euler Ancestral (Recommended)</option>
+                    <option value="k_euler_ancestral" selected>Euler Ancestral</option>
                     <option value="k_euler">Euler</option>
                     <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
                     <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
@@ -801,24 +745,25 @@
               <!-- Card B: Precise Reference (V5 Outfit/Char/Style vs V4.5 Fidelity) & Vibe Transfer -->
               <div id="nai-panel-refs" class="control-card nai-tool-card">
                 <div class="control-card-header">
-                  <span class="control-card-title">Reference Mode (Frames Above)</span>
+                  <span class="control-card-title">Reference mode</span>
                   <span id="nai-ref-cost-hint" class="mono-hint">+0 Anlas</span>
                 </div>
                 <div class="form-grid-2">
                   <select id="nai-ref-mode-select" class="compact-select" aria-label="NovelAI Reference Mode">
-                    <option value="precise" selected>Precise Reference (+5 A/ref/img)</option>
-                    <option value="vibe">Vibe Transfer (2 A encode · &gt;4 = +2 A)</option>
+                    <option value="precise" selected>Precise Reference</option>
+                    <option value="vibe">Vibe Transfer</option>
                     <option value="img2img">Img2Img Redraw</option>
                   </select>
                   <select id="nai-precise-type-select" class="compact-select" aria-label="Precise Reference Type">
                     <option value="character&style" selected>Character &amp; Style</option>
                     <option value="character">Character Reference</option>
                     <option value="style">Style Reference</option>
-                    <option value="outfit" id="nai-outfit-option">Outfit Reference (V5 Only)</option>
+                    <option value="outfit" id="nai-outfit-option">Outfit Reference</option>
                   </select>
                 </div>
 
                 <!-- Precise Reference Controls -->
+                <p id="nai-ref-mode-hint" class="control-muted-note"></p>
                 <div id="nai-precise-controls" class="nai-ref-subcontrols">
                   <label class="nai-slider-field" for="nai-precise-strength-input">
                     <span>Strength: <strong id="nai-precise-strength-val">1.0</strong></span>
@@ -868,11 +813,11 @@
                         <polyline points="9 18 15 12 9 6"></polyline>
                       </svg>
                     </span>
-                    <span class="control-card-title">Multi-Character Spatial Positioning</span>
-                    <span id="nai-char-max-hint" class="mono-hint">0 / 22 slots (V5)</span>
+                    <span class="control-card-title">Character positions</span>
+                    <span id="nai-char-max-hint" class="mono-hint">0 / 22</span>
                   </div>
                   <div class="nai-chars-summary-actions">
-                    <label class="toggle-label-wrap" for="nai-use-coords-checkbox" title="Enable custom normalized (x, y) character coordinates">
+                    <label class="toggle-label-wrap" for="nai-use-coords-checkbox" title="Use the character positions on the canvas">
                       <input type="checkbox" id="nai-use-coords-checkbox" class="studio-switch">
                       <span class="mono-readout">Coords</span>
                     </label>
@@ -882,17 +827,18 @@
                       class="mini-btn nai-pin-trigger-btn"
                       aria-pressed="false"
                       title="Open temporary interactive pin overlay directly on the preview stage"
-                    >Place Pins on Canvas</button>
+                    >Place pins</button>
                     <button type="button" id="nai-add-char-btn" class="mini-btn">+ Add Character</button>
                   </div>
                 </summary>
                 <div class="nai-chars-body">
                   <p class="nai-chars-stage-hint">
-                    Pins render as a temporary interactive overlay directly over the generation preview stage. Click <strong>Place Pins on Canvas</strong> to drag or click positions, then press <strong>Done</strong> or <kbd>Esc</kbd>.
+                    Drag a pin on the preview or use arrow keys to move it. Choose <strong>Done</strong> to return.
                   </p>
                   <div id="nai-char-list" class="nai-char-list"></div>
                 </div>
               </details>
+            </div>
             </div>
           </form>
         </section>
@@ -917,20 +863,8 @@
                   <polyline points="7 10 12 15 17 10"></polyline>
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
-                <span>Session .zip</span>
-              </button>
-
-              <button
-                type="button"
-                id="history-clear-all-btn"
-                class="mini-btn mini-btn--danger"
-                title="Delete all persisted history"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                </svg>
-                <span>Clear</span>
+                <span>Session ZIP</span>
+                <span id="session-count-badge" class="count-badge">0</span>
               </button>
 
               <button
@@ -947,32 +881,13 @@
             </div>
           </div>
 
-          <!-- Inline Two-Step Destructive Confirmation Bar -->
-          <div
-            id="history-confirm-bar"
-            class="inline-confirm-bar"
-            role="region"
-            aria-label="Confirm deleting all history"
-            hidden
-          >
-            <p class="inline-confirm-text">Delete all persisted images from disk &amp; archive?</p>
-            <div class="inline-confirm-actions">
-              <button type="button" id="confirm-delete-history-btn" class="btn-danger-sm">
-                Delete All
-              </button>
-              <button type="button" id="cancel-delete-history-btn" class="btn-ghost-sm">
-                Cancel
-              </button>
-            </div>
-          </div>
-
           <!-- Filter Tabs & Search -->
           <div class="history-filters">
             <div class="segmented-filter" role="group" aria-label="History scope filter">
               <button
                 type="button"
                 id="history-filter-all"
-                class="filter-btn is-active"
+                class="filter-btn"
                 data-filter="all"
               >All Saved</button>
               <button
@@ -1000,35 +915,13 @@
             <!-- Date Marking & Custom Category Controls -->
             <div class="history-org-bar">
               <div class="history-marking-row">
-                <label class="marking-toggle-label" for="archive-toggle-marking">
-                  <input
-                    type="checkbox"
-                    id="archive-toggle-marking"
-                    class="studio-switch studio-switch--sm"
-                  >
-                  <span>Date / Category</span>
-                </label>
-
-                <div
-                  id="archive-grouping-switch"
-                  class="segmented-filter segmented-filter--compact"
-                  role="group"
-                  aria-label="Group archive items by date or category"
-                  hidden
-                >
-                  <button
-                    type="button"
-                    id="group-by-date-btn"
-                    class="filter-btn filter-btn--xs is-active"
-                    data-group-mode="date"
-                  >By Date</button>
-                  <button
-                    type="button"
-                    id="group-by-category-btn"
-                    class="filter-btn filter-btn--xs"
-                    data-group-mode="category"
-                  >By Category</button>
-                </div>
+                <span id="history-count-label" class="mono-readout" role="status">0 images</span>
+                <label for="archive-grouping" class="sr-only">Group archive by</label>
+                <select id="archive-grouping" class="compact-select">
+                  <option value="">Ungrouped</option>
+                  <option value="date">By date</option>
+                  <option value="category">By category</option>
+                </select>
               </div>
 
               <div id="archive-category-toolbar" class="archive-category-toolbar" hidden>
@@ -1052,17 +945,17 @@
               </div>
             </div>
 
-            <div class="history-meta-row">
-              <span id="history-count-label" class="mono-readout">0 items</span>
-            </div>
           </div>
         </div>
 
         <!-- Scrollable Gallery List & Empty State -->
         <div class="history-body">
-          <div id="history-list" class="history-list" role="list"></div>
+          <div id="history-list" class="history-list"></div>
           <div id="history-empty" class="history-empty">
-            No images generated yet. Frames you expose are saved automatically across refreshes.
+            <strong class="empty-title"></strong>
+            <span class="empty-subtitle"></span>
+            <button type="button" id="history-reset-filters" class="mini-btn" hidden>Show all saved</button>
+            <button type="button" id="history-retry" class="mini-btn" hidden>Retry loading archive</button>
           </div>
         </div>
       </aside>
@@ -1084,10 +977,7 @@
     hidden
   >
     <div class="modal-header">
-      <div>
-        <h2 id="settings-modal-title" class="modal-title">Studio Settings, Subscriptions &amp; Archive</h2>
-        <p class="modal-subtitle">Configure API endpoints, subscription credits &amp; quota tracking, download naming macros, date/category marking, and server stats.</p>
-      </div>
+      <h2 id="settings-modal-title" class="modal-title">Studio Settings</h2>
       <button
         type="button"
         id="close-settings-btn"
@@ -1116,7 +1006,8 @@
         <section class="settings-tab-panel" data-settings-panel="workspace" role="tabpanel">
         <!-- Section 0: Selectable Studio UI Layout Theme -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">Studio Layout Theme</legend>
+          <legend class="settings-legend">Desktop layout</legend>
+          <p class="settings-section-hint">Preview a layout, then save to keep it. Phones and tablets use the stacked view.</p>
           <div class="layout-theme-grid">
             <label class="radio-card" for="layout-theme-adaptive">
               <input
@@ -1127,8 +1018,8 @@
                 checked
               >
               <span class="radio-card-content">
-                <span class="radio-card-title">1. Adaptive Optical Dock</span>
-                <span class="radio-card-desc">Top stage + morphing bottom parameter dock + right archive rail.</span>
+                <span class="radio-card-title">Adaptive Optical Dock</span>
+                <span class="radio-card-desc">Preview above the prompt and controls.</span>
               </span>
             </label>
 
@@ -1140,8 +1031,8 @@
                 value="split-workbench"
               >
               <span class="radio-card-content">
-                <span class="radio-card-title">2. Three-Column Workbench</span>
-                <span class="radio-card-desc">Dedicated left scrollable parameter inspector + full-height portrait stage.</span>
+                <span class="radio-card-title">Three-Column Workbench</span>
+                <span class="radio-card-desc">Controls on the left, full-height preview in the center.</span>
               </span>
             </label>
 
@@ -1153,8 +1044,8 @@
                 value="canvas-hud"
               >
               <span class="radio-card-content">
-                <span class="radio-card-title">3. Canvas-First Floating HUD</span>
-                <span class="radio-card-desc">Full-bleed darkroom canvas with collapsible floating glass composer &amp; blades.</span>
+                <span class="radio-card-title">Canvas-First Floating HUD</span>
+                <span class="radio-card-desc">Floating prompt with collapsible parameters.</span>
               </span>
             </label>
           </div>
@@ -1163,18 +1054,126 @@
 
         <!-- ════════ TAB 2: IMAGE ENDPOINTS, BRANCH AUTO-BINDING & MODEL POLLING ════════ -->
         <section class="settings-tab-panel" data-settings-panel="endpoints" role="tabpanel" hidden>
-        <!-- Branch Connection Auto-Binding & Model Polling -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">Model Branch Auto-Binding &amp; Live Model Discovery</legend>
-          <p class="settings-section-hint">
-            Assign a Direct API or Vault custom endpoint to each model branch. Switching between <strong>Gemini</strong>, <strong>OpenAI</strong>, and <strong>NovelAI</strong> automatically activates its bound connection &amp; model list. Poll accessible models or add manual model IDs anytime.
-          </p>
+          <legend class="settings-legend">API keys &amp; tokens</legend>
+          <p class="settings-section-hint">Use <strong>Save Settings</strong> to apply credentials, routing and API transports.</p>
+          <div class="token-fields-stack">
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="gemini-token-input" class="field-label">
+                  <span class="provider-dot provider-dot--gemini" aria-hidden="true"></span>
+                  Gemini API key or OAuth token
+                </label>
+                <div class="masked-input-group">
+                  <input type="password" id="gemini-token-input" class="text-input mono-input" placeholder="AIza… or ya29…" autocomplete="off" spellcheck="false">
+                  <button type="button" id="toggle-gemini-token-vis" class="token-vis-btn" aria-label="Show or hide Google Gemini credential">Show</button>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="gemini-auth-type" class="field-label">Google authentication</label>
+                <select id="gemini-auth-type" class="select-input">
+                  <option value="api-key">Gemini API key</option>
+                  <option value="oauth">OAuth 2.0 bearer token</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="openai-token-input" class="field-label">
+                  <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
+                  OpenAI API key
+                </label>
+                <div class="masked-input-group">
+                  <input type="password" id="openai-token-input" class="text-input mono-input" placeholder="sk-proj-…" autocomplete="off" spellcheck="false">
+                  <button type="button" id="toggle-openai-token-vis" class="token-vis-btn" aria-label="Show or hide OpenAI API key">Show</button>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="novelai-token-input" class="field-label">
+                  <span class="provider-dot provider-dot--novelai" aria-hidden="true"></span>
+                  NovelAI persistent token
+                </label>
+                <div class="masked-input-group">
+                  <input type="password" id="novelai-token-input" class="text-input mono-input" placeholder="pst-…" autocomplete="off" spellcheck="false">
+                  <button type="button" id="toggle-novelai-token-vis" class="token-vis-btn" aria-label="Show or hide NovelAI persistent token">Show</button>
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="gemini-project-id-input" class="field-label">Google Cloud project ID <span class="field-optional">Optional for OAuth</span></label>
+                <input type="text" id="gemini-project-id-input" class="text-input mono-input" placeholder="my-gcp-project-id" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="form-field">
+                <label for="openai-admin-token-input" class="field-label">OpenAI admin key <span class="field-optional">Optional for quota sync</span></label>
+                <div class="masked-input-group">
+                  <input type="password" id="openai-admin-token-input" class="text-input mono-input" placeholder="sk-admin-…" autocomplete="off" spellcheck="false">
+                  <button type="button" id="toggle-openai-admin-token-vis" class="token-vis-btn" aria-label="Show or hide OpenAI admin key">Show</button>
+                </div>
+              </div>
+            </div>
+            <div class="form-field">
+              <label for="custom-token-input" class="field-label">Custom gateway token <span class="field-optional">Optional override</span></label>
+              <div class="masked-input-group">
+                <input type="password" id="custom-token-input" class="text-input mono-input" placeholder="Gateway key or token" autocomplete="off" spellcheck="false">
+                <button type="button" id="toggle-custom-token-vis" class="token-vis-btn" aria-label="Show or hide custom gateway token">Show</button>
+              </div>
+            </div>
+            <label class="checkbox-card" for="remember-tokens-checkbox">
+              <input type="checkbox" id="remember-tokens-checkbox" class="studio-checkbox">
+              <span class="checkbox-card-copy">
+                <span class="checkbox-card-title">Remember tokens in this browser</span>
+                <span class="checkbox-card-desc">Keep tokens after restart. Otherwise they last only until this tab closes.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">Provider connections &amp; models</legend>
+          <p class="settings-section-hint">Switching providers loads the connection below. Changes here save immediately.</p>
           <div id="branch-bindings-grid" class="branch-bindings-grid"></div>
         </fieldset>
 
-        <!-- Section 1: Endpoint Routing Mode & Saved Custom Endpoints Vault -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">1. Upstream Endpoint Mode &amp; Saved Endpoints Vault</legend>
+          <legend class="settings-legend">Custom endpoint vault</legend>
+          <div id="vault-endpoints-list" class="vault-endpoints-list"></div>
+          <div class="vault-add-box" id="vault-endpoint-editor">
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="vault-ep-name" class="field-label">Profile name</label>
+                <input type="text" id="vault-ep-name" class="text-input" maxlength="80" placeholder="Local proxy">
+              </div>
+              <div class="form-field">
+                <label for="vault-ep-family" class="field-label">Provider protocol &amp; tools</label>
+                <select id="vault-ep-family" class="select-input">
+                  <option value="novelai">NovelAI V5 / V4.5</option>
+                  <option value="openai">OpenAI compatible</option>
+                  <option value="gemini">Gemini compatible</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="vault-ep-url" class="field-label">Base URL</label>
+                <input type="url" id="vault-ep-url" class="text-input mono-input" placeholder="https://proxy.example.com" spellcheck="false">
+              </div>
+              <div class="form-field">
+                <label for="vault-ep-scheme" class="field-label">Authentication header</label>
+                <select id="vault-ep-scheme" class="select-input">
+                  <option value="auto">Auto (match protocol)</option>
+                  <option value="bearer">Authorization: Bearer</option>
+                  <option value="x-goog-api-key">x-goog-api-key</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-field">
+              <label for="vault-ep-key" class="field-label">Endpoint key <span class="field-optional">Optional</span></label>
+              <input type="password" id="vault-ep-key" class="text-input mono-input" placeholder="API key or token" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="vault-actions">
+              <span>Vault changes apply immediately. Keys are encrypted on the server.</span>
+              <button type="button" id="vault-save-ep-btn" class="btn-secondary">Save endpoint</button>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="settings-fieldset">
+          <legend class="settings-legend">Routing</legend>
           <div class="routing-mode-grid">
             <label class="radio-card" for="mode-auto-direct">
               <input
@@ -1185,8 +1184,8 @@
                 checked
               >
               <span class="radio-card-content">
-                <span class="radio-card-title">Auto Direct (Recommended)</span>
-                <span class="radio-card-desc">Routes Gemini, OpenAI, and NovelAI models to their official endpoints.</span>
+                <span class="radio-card-title">Automatic (recommended)</span>
+                <span class="radio-card-desc">Use the provider’s connection or its official API.</span>
               </span>
             </label>
 
@@ -1198,8 +1197,8 @@
                 value="direct-gemini"
               >
               <span class="radio-card-content">
-                <span class="radio-card-title">Direct Google Gemini</span>
-                <span class="radio-card-desc">Pins <code>generativelanguage.googleapis.com/v1beta</code></span>
+                <span class="radio-card-title">Direct Gemini</span>
+                <span class="radio-card-desc">generativelanguage.googleapis.com/v1beta</span>
               </span>
             </label>
 
@@ -1212,7 +1211,7 @@
               >
               <span class="radio-card-content">
                 <span class="radio-card-title">Direct OpenAI</span>
-                <span class="radio-card-desc">Pins <code>api.openai.com/v1</code></span>
+                <span class="radio-card-desc">api.openai.com/v1</span>
               </span>
             </label>
 
@@ -1225,7 +1224,7 @@
               >
               <span class="radio-card-content">
                 <span class="radio-card-title">Direct NovelAI</span>
-                <span class="radio-card-desc">Pins <code>image.novelai.net</code> (V5 &amp; V4.5)</span>
+                <span class="radio-card-desc">image.novelai.net</span>
               </span>
             </label>
 
@@ -1237,8 +1236,8 @@
                 value="custom"
               >
               <span class="radio-card-content">
-                <span class="radio-card-title">Ad-Hoc Custom Gateway</span>
-                <span class="radio-card-desc">Use a temporary custom base URL without saving to the vault.</span>
+                <span class="radio-card-title">Custom gateway</span>
+                <span class="radio-card-desc">Use a base URL outside the vault.</span>
               </span>
             </label>
           </div>
@@ -1246,274 +1245,43 @@
           <div id="custom-endpoint-fields" class="custom-endpoint-fields" hidden>
             <div class="form-grid-2">
               <div class="form-field">
-                <label for="custom-endpoint-url" class="field-label">Custom Base Endpoint URL</label>
+                <label for="custom-endpoint-url" class="field-label">Custom base URL</label>
                 <input
                   type="url"
                   id="custom-endpoint-url"
                   class="text-input mono-input"
-                  placeholder="https://your-gateway.example.com/v1"
+                  placeholder="https://example.com/v1"
                 >
               </div>
               <div class="form-field">
-                <label for="custom-auth-scheme" class="field-label">Auth Header Scheme</label>
+                <label for="custom-auth-scheme" class="field-label">Authentication header</label>
                 <select id="custom-auth-scheme" class="select-input">
-                  <option value="auto">Auto (match active provider)</option>
-                  <option value="bearer">Bearer (Authorization: Bearer …)</option>
-                  <option value="x-goog-api-key">Google Header (x-goog-api-key)</option>
+                  <option value="auto">Auto (match provider)</option>
+                  <option value="bearer">Authorization: Bearer</option>
+                  <option value="x-goog-api-key">x-goog-api-key</option>
                 </select>
-              </div>
-            </div>
-          </div>
-
-          <!-- Option 1: Server-Side AES-256-GCM Encrypted Custom Endpoints Vault -->
-          <div class="settings-subpanel">
-            <div class="field-label-row">
-              <span class="field-label">
-                <strong>Saved Custom Endpoints</strong>
-                <span class="quota-source-pill is-verified">Server AES-256-GCM Vault</span>
-              </span>
-              <span class="micro-field-label">Raw keys stay encrypted on server; browser holds opaque IDs only</span>
-            </div>
-
-            <div id="vault-endpoints-list" class="vault-endpoints-list"></div>
-
-            <div class="vault-add-box">
-              <div class="form-grid-2">
-                <div class="form-field">
-                  <label for="vault-ep-name" class="field-label">Profile Name</label>
-                  <input
-                    type="text"
-                    id="vault-ep-name"
-                    class="text-input"
-                    maxlength="80"
-                    placeholder="e.g. Local NovelAI Proxy, LiteLLM Gateway…"
-                  >
-                </div>
-                <div class="form-field">
-                  <label for="vault-ep-family" class="field-label">Provider Protocol &amp; Tools Layout</label>
-                  <select id="vault-ep-family" class="select-input">
-                    <option value="novelai">NovelAI (enables NovelAI V5/V4.5 layout &amp; tools)</option>
-                    <option value="openai">OpenAI Compatible (/images &amp; /responses)</option>
-                    <option value="gemini">Google Gemini Compatible (/v1beta)</option>
-                  </select>
-                </div>
-              </div>
-              <div class="form-grid-2">
-                <div class="form-field">
-                  <label for="vault-ep-url" class="field-label">Endpoint Base URL</label>
-                  <input
-                    type="url"
-                    id="vault-ep-url"
-                    class="text-input mono-input"
-                    placeholder="https://nai-proxy.example.com"
-                  >
-                </div>
-                <div class="form-field">
-                  <label for="vault-ep-scheme" class="field-label">Auth Header Scheme</label>
-                  <select id="vault-ep-scheme" class="select-input">
-                    <option value="auto">Auto (match protocol)</option>
-                    <option value="bearer">Authorization: Bearer</option>
-                    <option value="x-goog-api-key">x-goog-api-key</option>
-                  </select>
-                </div>
-              </div>
-              <div class="form-field">
-                <label for="vault-ep-key" class="field-label">
-                  Endpoint API Key / Token <span class="field-optional">(encrypted on save via AES-256-GCM; never returned to browser)</span>
-                </label>
-                <div class="masked-input-group">
-                  <input
-                    type="password"
-                    id="vault-ep-key"
-                    class="text-input mono-input"
-                    placeholder="pst-... / sk-... / AIza..."
-                    autocomplete="off"
-                    spellcheck="false"
-                  >
-                  <button type="button" id="vault-save-ep-btn" class="btn-secondary">
-                    Seal &amp; Save Endpoint
-                  </button>
-                </div>
               </div>
             </div>
           </div>
         </fieldset>
 
-        <!-- Section 2: API Transport Selectors -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">2. API Transport Protocol</legend>
+          <legend class="settings-legend">API transports</legend>
           <div class="form-grid-2">
             <div class="form-field">
-              <label for="gemini-transport-select" class="field-label">Google Gemini Transport</label>
+              <label for="gemini-transport-select" class="field-label">Google Gemini</label>
               <select id="gemini-transport-select" class="select-input">
-                <option value="generateContent">GenerateContent API (:generateContent)</option>
-                <option value="interactions">Interactions API (/interactions)</option>
+                <option value="generateContent">GenerateContent API</option>
+                <option value="interactions">Interactions API</option>
               </select>
             </div>
             <div class="form-field">
-              <label for="openai-transport-select" class="field-label">OpenAI Transport</label>
+              <label for="openai-transport-select" class="field-label">OpenAI</label>
               <select id="openai-transport-select" class="select-input">
-                <option value="images">Images API (/images/generations &amp; /edits)</option>
-                <option value="responses">Responses API (/responses tool mode)</option>
+                <option value="images">Images API (generate &amp; edit)</option>
+                <option value="responses">Responses API (tool mode)</option>
               </select>
             </div>
-          </div>
-        </fieldset>
-
-        <!-- Section 3: API Keys, Google OAuth & Subscription Credentials -->
-        <fieldset class="settings-fieldset">
-          <legend class="settings-legend">3. Authentication &amp; Subscription Credentials</legend>
-
-          <div class="token-fields-stack">
-            <div class="form-grid-2">
-              <div class="form-field">
-                <label for="gemini-auth-type" class="field-label">
-                  <span class="provider-dot provider-dot--gemini" aria-hidden="true"></span>
-                  Google Auth Method
-                </label>
-                <select id="gemini-auth-type" class="select-input">
-                  <option value="api-key">Gemini API Key (AIza… / Claimed AI Pro &amp; Ultra Credits)</option>
-                  <option value="oauth">Google OAuth 2.0 Bearer Token (ya29…)</option>
-                </select>
-              </div>
-              <div class="form-field">
-                <label for="gemini-project-id-input" class="field-label">
-                  Google Cloud Project ID <span class="field-optional">(optional, for OAuth)</span>
-                </label>
-                <input
-                  type="text"
-                  id="gemini-project-id-input"
-                  class="text-input mono-input"
-                  placeholder="my-gcp-project-id"
-                  autocomplete="off"
-                  spellcheck="false"
-                >
-              </div>
-            </div>
-
-            <div class="form-field">
-              <label for="gemini-token-input" class="field-label">
-                <span class="provider-dot provider-dot--gemini" aria-hidden="true"></span>
-                Google Gemini API Key or OAuth Access Token
-              </label>
-              <div class="masked-input-group">
-                <input
-                  type="password"
-                  id="gemini-token-input"
-                  class="text-input mono-input"
-                  placeholder="AIzaSy... or ya29...."
-                  autocomplete="off"
-                  spellcheck="false"
-                >
-                <button
-                  type="button"
-                  id="toggle-gemini-token-vis"
-                  class="token-vis-btn"
-                  aria-label="Show or hide Google Gemini credential"
-                >Show</button>
-              </div>
-            </div>
-
-            <div class="form-field">
-              <label for="openai-token-input" class="field-label">
-                <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
-                OpenAI API Key <span class="field-optional">(supports ChatGPT Pro / Business linked credit orgs)</span>
-              </label>
-              <div class="masked-input-group">
-                <input
-                  type="password"
-                  id="openai-token-input"
-                  class="text-input mono-input"
-                  placeholder="sk-proj-..."
-                  autocomplete="off"
-                  spellcheck="false"
-                >
-                <button
-                  type="button"
-                  id="toggle-openai-token-vis"
-                  class="token-vis-btn"
-                  aria-label="Show or hide OpenAI API key"
-                >Show</button>
-              </div>
-            </div>
-
-            <div class="form-field">
-              <label for="openai-admin-token-input" class="field-label">
-                <span class="provider-dot provider-dot--openai" aria-hidden="true"></span>
-                OpenAI Admin Usage Key <span class="field-optional">(optional sk-admin-… for live billing-cycle quota sync)</span>
-              </label>
-              <div class="masked-input-group">
-                <input
-                  type="password"
-                  id="openai-admin-token-input"
-                  class="text-input mono-input"
-                  placeholder="sk-admin-..."
-                  autocomplete="off"
-                  spellcheck="false"
-                >
-                <button
-                  type="button"
-                  id="toggle-openai-admin-token-vis"
-                  class="token-vis-btn"
-                  aria-label="Show or hide OpenAI Admin Usage key"
-                >Show</button>
-              </div>
-            </div>
-
-            <div class="form-field">
-              <label for="novelai-token-input" class="field-label">
-                <span class="provider-dot provider-dot--novelai" aria-hidden="true"></span>
-                NovelAI Persistent API Token <span class="field-optional">(pst-… for Direct image.novelai.net)</span>
-              </label>
-              <div class="masked-input-group">
-                <input
-                  type="password"
-                  id="novelai-token-input"
-                  class="text-input mono-input"
-                  placeholder="pst-..."
-                  autocomplete="off"
-                  spellcheck="false"
-                >
-                <button
-                  type="button"
-                  id="toggle-novelai-token-vis"
-                  class="token-vis-btn"
-                  aria-label="Show or hide NovelAI Persistent API token"
-                >Show</button>
-              </div>
-            </div>
-
-            <div class="form-field">
-              <label for="custom-token-input" class="field-label">
-                Custom Gateway Token <span class="field-optional">(optional override for Custom mode)</span>
-              </label>
-              <div class="masked-input-group">
-                <input
-                  type="password"
-                  id="custom-token-input"
-                  class="text-input mono-input"
-                  placeholder="Custom bearer or gateway key..."
-                  autocomplete="off"
-                  spellcheck="false"
-                >
-                <button
-                  type="button"
-                  id="toggle-custom-token-vis"
-                  class="token-vis-btn"
-                  aria-label="Show or hide Custom gateway token"
-                >Show</button>
-              </div>
-            </div>
-
-            <label class="checkbox-card" for="remember-tokens-checkbox">
-              <input type="checkbox" id="remember-tokens-checkbox" class="studio-checkbox">
-              <span class="checkbox-card-copy">
-                <span class="checkbox-card-title">Remember tokens in this browser</span>
-                <span class="checkbox-card-desc">
-                  When checked, stores keys in <code>localStorage</code> across restarts. When unchecked, keeps keys in <code>sessionStorage</code> for this tab session only.
-                </span>
-              </span>
-            </label>
           </div>
         </fieldset>
         </section>
@@ -1521,39 +1289,36 @@
         <!-- ════════ TAB 3: LLM PROMPT COMPOSER CONNECTIONS ════════ -->
         <section class="settings-tab-panel" data-settings-panel="llm" role="tabpanel" hidden>
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">LLM Prompt Composer Connections <span class="quota-source-pill is-verified">AES-256-GCM Vault</span></legend>
-          <p class="settings-section-hint">
-            Connect an LLM (OpenAI, Gemini, Claude, OpenRouter, DeepSeek, xAI, Groq, Mistral, Ollama, or Custom) to power the Studio Prompt Composer with bundled NovelAI V5 guides and the Danbooru/Gelbooru Tag Wiki Catalog.
-          </p>
-
+          <legend class="settings-legend">Prompt composer connections</legend>
+          <p class="settings-section-hint">Save connections here, separately from <strong>Save Settings</strong>. The server encrypts API keys.</p>
           <div id="llm-connections-list" class="vault-endpoints-list"></div>
 
-          <div class="vault-add-box llm-editor-box">
-            <div class="field-label-row">
-              <strong id="llm-editor-title" class="field-label">Add LLM Prompt Composer Connection</strong>
-              <button type="button" id="llm-reset-conn-btn" class="text-btn">New / Reset</button>
+          <div class="vault-add-box" id="llm-editor" role="group" aria-labelledby="llm-editor-title">
+            <div class="llm-editor-heading">
+              <strong id="llm-editor-title">New connection</strong>
+              <button type="button" id="llm-reset-conn-btn" class="mini-btn">Reset</button>
             </div>
 
             <div class="form-grid-2">
               <div class="form-field">
-                <label for="llm-conn-name" class="field-label">Connection Name</label>
+                <label for="llm-conn-name" class="field-label">Connection name</label>
                 <input
                   type="text"
                   id="llm-conn-name"
                   class="text-input"
                   maxlength="80"
-                  placeholder="e.g. Claude Sonnet V5 Composer, Local Qwen3…"
+                  placeholder="Studio assistant"
                 >
               </div>
               <div class="form-field">
-                <label for="llm-conn-preset" class="field-label">LLM Provider Endpoint</label>
+                <label for="llm-conn-preset" class="field-label">Provider</label>
                 <select id="llm-conn-preset" class="select-input"></select>
               </div>
             </div>
 
             <div class="form-grid-2">
               <div class="form-field">
-                <label for="llm-conn-url" class="field-label">Endpoint Base URL</label>
+                <label for="llm-conn-url" class="field-label">Base URL</label>
                 <input
                   type="url"
                   id="llm-conn-url"
@@ -1563,9 +1328,7 @@
                 >
               </div>
               <div class="form-field">
-                <label for="llm-conn-key" class="field-label">
-                  API Key <span class="field-optional">(encrypted on server; never returned)</span>
-                </label>
+                <label for="llm-conn-key" class="field-label">API key <span id="llm-key-note" class="field-optional"></span></label>
                 <div class="masked-input-group">
                   <input
                     type="password"
@@ -1575,36 +1338,35 @@
                     autocomplete="off"
                     spellcheck="false"
                   >
-                  <button type="button" id="llm-toggle-key-vis" class="token-vis-btn">Show</button>
+                  <button type="button" id="llm-toggle-key-vis" class="token-vis-btn" aria-controls="llm-conn-key">Show</button>
                 </div>
                 <label id="llm-clear-key-wrap" class="inline-check-note" hidden>
-                  <input type="checkbox" id="llm-conn-clear-key"> Clear saved encrypted key on update
+                  <input type="checkbox" id="llm-conn-clear-key"> Remove saved key on update
                 </label>
               </div>
             </div>
 
             <!-- Preset-Specific Conditional Endpoint Routing Toggles (ONLY shown for selected preset) -->
-            <div id="llm-preset-toggles-wrap" class="llm-conditional-box">
-              <span class="micro-field-label">Endpoint-Specific Routing Options</span>
-              <div id="llm-preset-toggles-list" class="llm-toggles-stack"></div>
-            </div>
+            <details id="llm-preset-toggles-wrap" class="llm-routing-options">
+              <summary>Provider routing options</summary>
+              <div id="llm-preset-toggles-list" class="form-grid-2"></div>
+            </details>
 
             <!-- Custom Endpoint Routing & Auth Dropdowns (ONLY shown when preset === "custom") -->
-            <div id="llm-custom-routing-wrap" class="llm-conditional-box" hidden>
-              <span class="micro-field-label">Custom Endpoint Protocol &amp; Auth Routing</span>
+            <div id="llm-custom-routing-wrap" hidden>
               <div class="form-grid-2">
                 <div class="form-field">
-                  <label for="llm-custom-protocol" class="field-label">Endpoint Routing Protocol</label>
+                  <label for="llm-custom-protocol" class="field-label">Protocol</label>
                   <select id="llm-custom-protocol" class="select-input"></select>
                 </div>
                 <div class="form-field">
-                  <label for="llm-custom-auth-scheme" class="field-label">Auth Header Scheme</label>
+                  <label for="llm-custom-auth-scheme" class="field-label">Authentication header</label>
                   <select id="llm-custom-auth-scheme" class="select-input">
                     <option value="bearer">Authorization: Bearer</option>
-                    <option value="x-api-key">x-api-key (Anthropic style)</option>
-                    <option value="x-goog-api-key">x-goog-api-key (Google style)</option>
+                    <option value="x-api-key">x-api-key (Anthropic)</option>
+                    <option value="x-goog-api-key">x-goog-api-key (Google)</option>
                     <option value="auto">Auto (match protocol)</option>
-                    <option value="none">None (local / unauthenticated)</option>
+                    <option value="none">None</option>
                   </select>
                 </div>
               </div>
@@ -1612,51 +1374,38 @@
 
             <!-- Model Discovery (Poll + Manual Model ID) -->
             <div class="llm-models-panel">
-              <div class="field-label-row">
-                <span class="field-label">Model Selection <span class="field-optional">(poll endpoint or type manually)</span></span>
-                <button type="button" id="llm-poll-models-btn" class="mini-btn">Poll Models</button>
-              </div>
-
-              <div class="form-grid-2">
-                <div class="form-field">
-                  <label for="llm-polled-model-select" class="micro-field-label">Accessible Polled Models</label>
-                  <select id="llm-polled-model-select" class="select-input select-input--compact" disabled>
-                    <option value="">Click "Poll Models" to discover models…</option>
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label for="llm-model-manual-input" class="micro-field-label">Selected / Manual Model ID</label>
+              <div class="form-field">
+                <label for="llm-model-manual-input" class="field-label">Model ID</label>
+                <div class="llm-model-controls">
                   <div class="masked-input-group">
-                    <input
-                      type="text"
-                      id="llm-model-manual-input"
-                      class="text-input mono-input text-input--compact"
-                      placeholder="e.g. gpt-4.1-mini or claude-sonnet-4-5"
-                      spellcheck="false"
-                    >
-                    <button type="button" id="llm-add-manual-model-btn" class="mini-btn" title="Pin this model ID to manual presets">+ Pin</button>
+                    <input type="text" id="llm-model-manual-input" class="text-input mono-input" placeholder="Model ID" spellcheck="false">
+                    <button type="button" id="llm-add-manual-model-btn" class="mini-btn" title="Pin this model ID to the connection">Pin</button>
                   </div>
+                  <button type="button" id="llm-poll-models-btn" class="btn-secondary">Poll models</button>
                 </div>
               </div>
-
+              <div class="form-field" id="llm-polled-field" hidden>
+                <label for="llm-polled-model-select" class="field-label">Discovered models</label>
+                <select id="llm-polled-model-select" class="select-input" disabled></select>
+              </div>
               <div id="llm-manual-models-chips" class="model-chip-row"></div>
               <div id="llm-poll-status" class="poll-status-line" aria-live="polite"></div>
             </div>
 
             <div class="form-grid-2">
               <div class="form-field">
-                <label for="llm-conn-temp" class="field-label">Composer Temperature <span class="field-optional">(0.0–2.0)</span></label>
+                <label for="llm-conn-temp" class="field-label">Temperature <span class="field-optional">0–2</span></label>
                 <input type="number" id="llm-conn-temp" class="text-input mono-input" min="0" max="2" step="0.1" value="0.4">
               </div>
               <div class="form-field">
-                <label for="llm-conn-max-tokens" class="field-label">Max Output Tokens</label>
+                <label for="llm-conn-max-tokens" class="field-label">Max output tokens</label>
                 <input type="number" id="llm-conn-max-tokens" class="text-input mono-input" min="128" max="32768" step="64" value="2048">
               </div>
             </div>
 
-            <div class="llm-editor-actions">
-              <button type="button" id="llm-test-conn-btn" class="btn-secondary">Test Connection</button>
-              <button type="button" id="llm-save-conn-btn" class="btn-primary">Seal &amp; Save LLM Connection</button>
+            <div class="vault-actions">
+              <button type="button" id="llm-test-conn-btn" class="btn-secondary">Test connection</button>
+              <button type="button" id="llm-save-conn-btn" class="btn-primary">Save &amp; activate</button>
             </div>
             <div id="llm-test-result" class="poll-status-line" aria-live="polite"></div>
           </div>
@@ -1667,7 +1416,7 @@
         <section class="settings-tab-panel" data-settings-panel="quotas" role="tabpanel" hidden>
         <!-- Section 4: Subscriptions & Quota Monitor -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">4. Subscriptions &amp; Quota Usage</legend>
+          <legend class="settings-legend">Subscriptions &amp; quota usage</legend>
 
           <div class="subscription-info-banner">
             <p class="subscription-info-text">
@@ -1791,14 +1540,14 @@
         <section class="settings-tab-panel" data-settings-panel="archive" role="tabpanel" hidden>
         <!-- Section 5: Custom Download Filename Formats & Macros -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">5. Download Naming Format &amp; Macros</legend>
+          <legend class="settings-legend">Download names</legend>
 
           <label class="checkbox-card" for="enable-custom-naming-checkbox">
             <input type="checkbox" id="enable-custom-naming-checkbox" class="studio-checkbox">
             <span class="checkbox-card-copy">
               <span class="checkbox-card-title">Enable custom naming format for image downloads</span>
               <span class="checkbox-card-desc">
-                Applies date and metadata macros to both single-frame downloads and files inside <strong>Download All (.zip)</strong>.
+                Applies to individual downloads and files inside the archive’s <strong>Session ZIP</strong>.
               </span>
             </span>
           </label>
@@ -1833,33 +1582,22 @@
 
         <!-- Section 6: Date Marking & Custom Session Categories -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">6. Date Marking &amp; Session Categorization</legend>
+          <legend class="settings-legend">Archive grouping</legend>
 
-          <label class="checkbox-card" for="enable-date-marking-checkbox">
-            <input type="checkbox" id="enable-date-marking-checkbox" class="studio-checkbox">
-            <span class="checkbox-card-copy">
-              <span class="checkbox-card-title">Enable date marking &amp; image categorization</span>
-              <span class="checkbox-card-desc">
-                Organizes session and archive images into collapsible groups by date (default) or custom categories you add.
-              </span>
-            </span>
-          </label>
-
+          <div class="form-field">
+            <label for="grouping-mode-select" class="field-label">Group saved images</label>
+            <select id="grouping-mode-select" class="select-input">
+              <option value="">Ungrouped</option>
+              <option value="date">By date</option>
+              <option value="category">By category</option>
+            </select>
+          </div>
           <div id="date-marking-fields" class="settings-subpanel" hidden>
-            <div class="form-grid-2">
-              <div class="form-field">
-                <label for="grouping-mode-select" class="field-label">Organize Images By</label>
-                <select id="grouping-mode-select" class="select-input">
-                  <option value="date">By Date (Default)</option>
-                  <option value="category">By Custom Category</option>
-                </select>
-              </div>
-              <div class="form-field">
-                <label for="settings-active-category-select" class="field-label">Default Category for New Images</label>
-                <select id="settings-active-category-select" class="select-input">
-                  <option value="">Date only (No category)</option>
-                </select>
-              </div>
+            <div class="form-field">
+              <label for="settings-active-category-select" class="field-label">Default category for new images</label>
+              <select id="settings-active-category-select" class="select-input">
+                <option value="">No category</option>
+              </select>
             </div>
 
             <div class="form-field">
@@ -1886,11 +1624,9 @@
         <section class="settings-tab-panel" data-settings-panel="storage" role="tabpanel" hidden>
         <!-- Section 7: Data & Session Management -->
         <fieldset class="settings-fieldset">
-          <legend class="settings-legend">7. Session Archive &amp; Local Storage</legend>
+          <legend class="settings-legend">Saved images</legend>
+          <p class="settings-section-hint">To download images from this session, open Archive and choose Session ZIP.</p>
           <div class="storage-actions-row">
-            <button type="button" id="settings-download-session-btn" class="btn-secondary">
-              Download All Session Images (.zip)
-            </button>
             <button type="button" id="settings-delete-history-btn" class="btn-danger-outline">
               Delete All History
             </button>
@@ -1919,7 +1655,7 @@
 
         <!-- Section 8: Stats -->
         <fieldset id="settings-stats-section" class="settings-fieldset">
-          <legend class="settings-legend">8. Stats</legend>
+          <legend class="settings-legend">Server stats</legend>
           <div class="stats-readout-card">
             <div class="stats-readout-main">
               <span id="server-generations-count" class="stats-big-number">0</span>
@@ -1957,7 +1693,6 @@
     class="window-drop-overlay"
     role="region"
     aria-label="Drop image to attach as reference or import metadata"
-    aria-hidden="true"
     hidden
   >
     <div class="window-drop-shell">
@@ -2003,7 +1738,6 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="meta-import-modal-title"
-    aria-hidden="true"
     hidden
   >
     <form id="metadata-import-form" class="meta-import-form" novalidate>
@@ -2011,7 +1745,7 @@
         <div class="meta-import-head-left">
           <img id="meta-import-thumb" class="meta-import-thumb" src="" alt="">
           <div class="meta-import-head-copy">
-            <h2 id="meta-import-modal-title" class="modal-title">Import Image Generation Metadata</h2>
+            <h2 id="meta-import-modal-title" class="modal-title">Import metadata</h2>
             <div class="meta-import-badges">
               <span id="meta-import-filename" class="meta-import-filename">image.png</span>
               <span id="meta-import-format-badge" class="mono-badge meta-badge--accent">NovelAI V5</span>
@@ -2082,7 +1816,7 @@
                 <span class="meta-import-card-title">Characters &amp; Spatial Positions</span>
                 <span id="meta-char-count-badge" class="mono-badge">0</span>
               </label>
-              <div id="meta-char-mode-wrap" class="meta-char-mode-group" role="radiogroup" aria-label="Character import mode">
+              <fieldset id="meta-char-mode-wrap" class="meta-char-mode-group" aria-label="Character import mode">
                 <label class="meta-radio-pill">
                   <input type="radio" name="meta-char-mode" value="overwrite" checked>
                   <span>Overwrite</span>
@@ -2091,7 +1825,7 @@
                   <input type="radio" name="meta-char-mode" value="append">
                   <span>Append</span>
                 </label>
-              </div>
+              </fieldset>
             </div>
             <div id="meta-preview-characters" class="meta-char-preview-list"></div>
           </div>
@@ -2150,7 +1884,7 @@
     class="prompt-studio-drawer"
     role="dialog"
     aria-label="Prompt Studio: AI Composer and Tag Wiki Catalog"
-    aria-hidden="true"
+    aria-modal="true"
     hidden
   >
     <div class="prompt-studio-head">
@@ -2162,7 +1896,7 @@
           role="tab"
           aria-selected="true"
           aria-controls="studio-panel-composer"
-        >AI Prompt Composer</button>
+        >AI Composer</button>
         <button
           type="button"
           id="studio-tab-wiki"
@@ -2170,7 +1904,8 @@
           role="tab"
           aria-selected="false"
           aria-controls="studio-panel-wiki"
-        >Tag Wiki Catalog</button>
+          tabindex="-1"
+        >Tag Wiki</button>
       </div>
       <button
         type="button"
@@ -2193,90 +1928,71 @@
       role="tabpanel"
       aria-labelledby="studio-tab-composer"
     >
-      <div id="composer-kb-ribbon" class="composer-kb-ribbon">
-        <span class="composer-kb-pill">4 V5 Guides Indexed</span>
-        <span class="composer-kb-pill">457 Danbooru/Gelbooru Tags</span>
-        <span class="composer-kb-pill">V5 Auto-Linter Active</span>
-      </div>
-
-      <!-- Active LLM Connection Bar -->
-      <div class="composer-conn-bar">
-        <div class="composer-conn-main">
-          <label for="composer-llm-select" class="composer-mini-label">LLM Connection</label>
-          <div class="composer-conn-row">
-            <select id="composer-llm-select" class="compact-select composer-llm-select"></select>
-            <button type="button" id="composer-config-llm-btn" class="mini-btn">Configure LLM</button>
-          </div>
-          <span id="composer-llm-badge" class="mono-readout composer-llm-badge">Not Configured</span>
-        </div>
-      </div>
-
-      <div id="composer-no-llm-banner" class="composer-empty-callout" hidden>
-        <p>No LLM connection is configured yet. Add an OpenAI, Gemini, Claude, OpenRouter, Ollama, or Custom endpoint to compose prompts with AI — or use <strong>Lint Current</strong> offline.</p>
-        <button type="button" id="composer-setup-llm-btn" class="btn-primary btn-sm">Set Up LLM Connection</button>
-      </div>
-
-      <!-- Mode Selector -->
       <div id="composer-mode-bar" class="composer-mode-bar" role="group" aria-label="Composer mode">
-        <button type="button" class="composer-mode-btn is-active" data-composer-mode="compile" aria-pressed="true">Compile New</button>
-        <button type="button" class="composer-mode-btn" data-composer-mode="refine" aria-pressed="false">Refine Current</button>
-        <button type="button" class="composer-mode-btn" data-composer-mode="diagnose" aria-pressed="false">Diagnose &amp; Fix</button>
+        <button type="button" class="composer-mode-btn is-active" data-composer-mode="compile" aria-pressed="true">New</button>
+        <button type="button" class="composer-mode-btn" data-composer-mode="refine" aria-pressed="false">Refine</button>
+        <button type="button" class="composer-mode-btn" data-composer-mode="diagnose" aria-pressed="false">Diagnose</button>
       </div>
 
-      <!-- Target Skill Preset & Context Depth -->
-      <div class="composer-config-grid">
-        <label class="composer-field-label">
-          <span>Target Skill Preset</span>
-          <select id="composer-target-select" class="compact-select">
-            <option value="novelai-v5-compiler">NovelAI V5 Prompt Compiler</option>
-            <option value="novelai-v45-compiler">NovelAI V4.5 Prompt Compiler</option>
-            <option value="gemini-image-director">Gemini Nano Banana Director</option>
-            <option value="openai-image-director">OpenAI GPT-Image Director</option>
-          </select>
-        </label>
-        <label class="composer-field-label">
-          <span>Context Budget</span>
-          <select id="composer-depth-select" class="compact-select">
-            <option value="compact">Compact (~2.5k tok · Local/Fast)</option>
-            <option value="balanced" selected>Balanced (~4.5k tok · Default)</option>
-            <option value="deep">Deep (~8k tok · Full Guides)</option>
-          </select>
-        </label>
+      <div class="composer-input-block">
+        <label id="composer-idea-label" for="composer-idea-input" class="composer-mini-label">Image idea</label>
+        <textarea id="composer-idea-input" class="prompt-textarea composer-idea-textarea" rows="5"></textarea>
       </div>
 
-      <!-- Specialist Add-On Skills -->
-      <div class="composer-skills-block">
+      <details id="composer-options" class="composer-options">
+        <summary>Advanced options <span id="composer-options-summary"></span></summary>
+        <div id="composer-lint-guidance" class="composer-hint" role="status" hidden>Choose a NovelAI target preset to lint the studio prompt.</div>
+        <div class="composer-config-grid">
+          <label class="composer-field-label">
+            <span>Target preset</span>
+            <select id="composer-target-select" class="compact-select">
+              <option value="novelai-v5-compiler">NovelAI V5</option>
+              <option value="novelai-v45-compiler">NovelAI V4.5</option>
+              <option value="gemini-image-director">Gemini Nano Banana</option>
+              <option value="openai-image-director">OpenAI GPT-Image</option>
+            </select>
+          </label>
+          <label class="composer-field-label">
+            <span>Context budget</span>
+            <select id="composer-depth-select" class="compact-select">
+              <option value="compact">Compact (~2.5k tokens)</option>
+              <option value="balanced" selected>Balanced (~4.5k tokens)</option>
+              <option value="deep">Deep (~8k tokens)</option>
+            </select>
+          </label>
+        </div>
         <div class="composer-skills-head">
-          <span class="composer-mini-label">Specialist Skills</span>
+          <span class="composer-mini-label">Specialist skills</span>
           <label class="composer-auto-check">
             <input type="checkbox" id="composer-auto-skills-chk" checked>
             <span>Auto-detect from brief</span>
           </label>
         </div>
         <div id="composer-skills-chips" class="composer-skills-chips"></div>
-      </div>
+        <div id="composer-kb-ribbon" class="composer-hint"></div>
+      </details>
 
-      <!-- Creative Brief Input -->
       <div class="composer-input-block">
-        <label id="composer-idea-label" for="composer-idea-input" class="composer-mini-label">Image Idea / Creative Brief</label>
-        <textarea
-          id="composer-idea-input"
-          class="prompt-textarea composer-idea-textarea"
-          rows="4"
-          placeholder='e.g. "A blonde witch on the left looming over a small armored boy kneeling on the right, dramatic manga cover, warm rim lighting"'
-        ></textarea>
         <div class="composer-run-row">
-          <button type="button" id="composer-run-btn" class="btn-primary composer-run-btn">Compose Prompt</button>
-          <button type="button" id="composer-lint-btn" class="btn-secondary">Lint Current</button>
-          <button type="button" id="composer-undo-btn" class="mini-btn composer-undo-btn" hidden>Undo Apply</button>
+          <label id="composer-connection" class="composer-connection" hidden>
+            LLM
+            <select id="composer-llm-select" class="compact-select" aria-label="LLM connection"></select>
+          </label>
+          <button type="button" id="composer-config-llm-btn" class="btn-primary" aria-haspopup="dialog">Set up LLM</button>
+          <button type="button" id="composer-run-btn" class="btn-primary" aria-keyshortcuts="Control+Enter Meta+Enter" hidden>Compose prompt</button>
+          <button type="button" id="composer-lint-btn" class="btn-secondary">Lint current</button>
         </div>
-        <div id="composer-status-msg" class="composer-status-msg" role="status" aria-live="polite"></div>
+        <div class="composer-hint"><span id="composer-no-llm-banner">Connect an LLM to compose. </span>Lint checks the studio prompt offline, not your brief.</div>
+        <div class="composer-feedback">
+          <div id="composer-status-msg" class="composer-status-msg" role="status"></div>
+          <button type="button" id="composer-undo-btn" class="mini-btn composer-undo-btn" hidden>Undo apply</button>
+        </div>
       </div>
 
       <!-- Structured Output Preview -->
       <div id="composer-result-panel" class="composer-result-panel" hidden>
         <div class="composer-result-header">
-          <span class="composer-mini-label">Compiled Output</span>
+          <span id="composer-result-title" class="composer-mini-label"></span>
           <div id="composer-result-meta" class="composer-result-meta"></div>
         </div>
         <div id="composer-result-notes" class="composer-result-notes"></div>
@@ -2296,31 +2012,35 @@
       hidden
     >
       <div class="wiki-toolbar">
-        <div class="wiki-target-row">
-          <select id="tag-wiki-target-select" class="compact-select wiki-target-select" aria-label="Target field for inserted tags"></select>
-          <span id="tag-wiki-count-badge" class="mono-badge">457 tags</span>
-        </div>
-        <div class="wiki-search-row">
+        <div class="wiki-control-row" role="search">
           <input
-            type="search"
+            type="text"
+            inputmode="search"
+            role="searchbox"
             id="tag-wiki-search"
             class="text-input wiki-search-input"
-            placeholder="Search tags, poses, lighting, archetypes, camera angles…"
+            aria-label="Search tags and descriptions"
+            placeholder="Search tags and descriptions…"
             autocomplete="off"
           >
           <button type="button" id="tag-wiki-clear-btn" class="mini-btn" hidden>Clear</button>
-          <button
-            type="button"
-            id="tag-wiki-pitfalls-btn"
-            class="mini-btn wiki-pitfalls-btn"
-            aria-pressed="false"
-            title="Show NovelAI V5 official tag renames and Danbooru/Gelbooru pitfalls"
-          >Pitfalls &amp; V5</button>
         </div>
-        <div id="tag-wiki-categories" class="wiki-cat-bar" role="region" aria-label="Tag categories"></div>
+        <div class="wiki-control-row">
+          <select id="tag-wiki-categories" class="compact-select" aria-label="Tag category"></select>
+          <span id="tag-wiki-pitfalls-label" hidden>V5 renames &amp; pitfalls</span>
+          <button type="button" id="tag-wiki-pitfalls-btn" class="btn-secondary" aria-controls="tag-wiki-results">V5 pitfalls</button>
+        </div>
+        <label class="wiki-control-row">
+          Insert into
+          <select id="tag-wiki-target-select" class="compact-select"></select>
+        </label>
       </div>
-
-      <div id="tag-wiki-results" class="wiki-results-list"></div>
+      <div class="wiki-pagination">
+        <span id="tag-wiki-count-badge" class="mono-readout" role="status"></span>
+        <button type="button" id="tag-wiki-prev-btn" class="mini-btn" aria-label="Previous page of tags" hidden>Previous</button>
+        <button type="button" id="tag-wiki-next-btn" class="mini-btn" aria-label="Next page of tags" hidden>Next</button>
+      </div>
+      <div id="tag-wiki-results" class="wiki-results-list" role="region" aria-label="Tag results"></div>
     </section>
   </aside>
 

@@ -9,7 +9,6 @@ import {
   PROVIDERS,
   MODELS,
   getModelCapabilities,
-  getModelsByProvider,
   resolveOpenAiSizeAndQuality,
   resolveNovelAiDimensions,
 } from "/shared/models.js";
@@ -123,18 +122,7 @@ function formatDimensionsLabel(dims) {
 }
 
 function setVisible(el, visible) {
-  if (!el) return;
-  if (visible) {
-    el.hidden = false;
-    el.removeAttribute("hidden");
-    el.classList.remove("is-hidden");
-    el.setAttribute("aria-hidden", "false");
-  } else {
-    el.hidden = true;
-    el.setAttribute("hidden", "");
-    el.classList.add("is-hidden");
-    el.setAttribute("aria-hidden", "true");
-  }
+  if (el) el.hidden = !visible;
 }
 
 /**
@@ -285,20 +273,20 @@ const dom = {};
 function cacheDom() {
   const ids = [
     // Header
-    "provider-select",
     "provider-tabs",
     "model-select",
+    "model-info",
+    "model-info-name",
     "model-tier-badge",
     "saved-endpoint-switcher",
     "header-quota-wrap",
     "header-quota-pill",
+    "header-quota-tier",
     "header-quota-label",
-    "header-quota-fill",
     "header-anlas-cost-badge",
     "header-quota-popover",
     "header-quota-popover-body",
     "route-status-pill",
-    "download-session-btn",
     "session-count-badge",
     "open-settings-btn",
     "toggle-history-btn",
@@ -318,6 +306,8 @@ function cacheDom() {
     "preview-viewport",
     "preview-image",
     "preview-batch-strip",
+    "zoom-controls",
+    "preview-actions",
     "zoom-out-btn",
     "zoom-reset-btn",
     "zoom-in-btn",
@@ -352,7 +342,6 @@ function cacheDom() {
     "hud-toggle-params-btn",
     "nai-subtabs-bar",
     "nai-char-tab-count",
-    "nai-version-diff-badge",
     "prompt-input",
     "prompt-char-count",
     "nai-uc-field",
@@ -367,23 +356,15 @@ function cacheDom() {
     "ref-count-badge",
     "ref-clear-btn",
     "ref-list",
-    "toggle-aspect-ratio",
-    "aspect-ratio-options",
     "aspect-ratio-select",
     "aspect-ratio-preview-icon",
-    "aspect-ratio-auto-badge",
-    "resolution-control-group",
-    "toggle-resolution",
-    "resolution-options",
     "resolution-select",
-    "resolution-auto-badge",
     "resolved-dimensions-hint",
     "thinking-control-group",
-    "toggle-thinking",
+    "thinking-label",
     "thinking-options",
     "tools-control-group",
     "tools-options",
-    "tools-empty-note",
     "image-count-control-group",
     "image-count-minus",
     "image-count-input",
@@ -392,7 +373,8 @@ function cacheDom() {
     "model-description-bar",
     "nai-advanced-grid",
     "nai-panel-sampler",
-    "nai-steps-readout",
+    "nai-medium-note",
+    "nai-ref-mode-hint",
     "nai-steps-val",
     "nai-steps-input",
     "nai-scale-input",
@@ -440,20 +422,15 @@ function cacheDom() {
     "history-filter-all",
     "history-filter-session",
     "history-search-input",
-    "archive-toggle-marking",
-    "archive-grouping-switch",
-    "group-by-date-btn",
-    "group-by-category-btn",
+    "archive-grouping",
+    "history-reset-filters",
+    "history-retry",
     "archive-category-toolbar",
     "active-category-select",
     "quick-add-category-input",
     "quick-add-category-btn",
     "history-count-label",
     "history-download-session-btn",
-    "history-clear-all-btn",
-    "history-confirm-bar",
-    "confirm-delete-history-btn",
-    "cancel-delete-history-btn",
     "history-list",
     "history-empty",
 
@@ -494,6 +471,8 @@ function cacheDom() {
     "toggle-novelai-token-vis",
     "custom-token-input",
     "toggle-custom-token-vis",
+    "llm-conn-key",
+    "llm-toggle-key-vis",
     "remember-tokens-checkbox",
     "gemini-plan-select",
     "openai-plan-select",
@@ -507,19 +486,18 @@ function cacheDom() {
     "gemini-quota-card",
     "openai-quota-card",
     "novelai-quota-card",
+    "enable-custom-naming-checkbox",
     "custom-naming-fields",
     "naming-template-input",
     "reset-naming-template-btn",
     "naming-live-preview",
     "naming-macro-chips",
-    "enable-date-marking-checkbox",
     "date-marking-fields",
     "grouping-mode-select",
     "settings-active-category-select",
     "settings-new-category-input",
     "settings-add-category-btn",
     "settings-category-tags",
-    "settings-download-session-btn",
     "settings-delete-history-btn",
     "settings-delete-confirm",
     "settings-confirm-delete-btn",
@@ -548,7 +526,7 @@ let elapsedTimerId = null;
 let generationStartedAt = 0;
 let lastRouteMetaElapsedMs = null;
 let lastSettingsTriggerEl = null;
-let lastHistoryTriggerEl = null;
+const desktopLayout = window.matchMedia("(min-width: 1120px)");
 let isDownloadingZip = false;
 let isClearingHistory = false;
 let generateBtnLabelNode = null;
@@ -560,8 +538,13 @@ function showToast(message, { tone = "info", actionLabel = "", onAction = null }
   const region = dom.toastRegion;
   if (!region || !message) return;
 
+  if (isSettingsModalOpen() && !onAction) {
+    dom.settingsStatusMsg.textContent = message;
+    dom.settingsStatusMsg.dataset.tone = tone;
+    return;
+  }
   const toast = document.createElement("div");
-  toast.className = `toast toast-${tone} is-${tone}`;
+  toast.className = "toast";
   toast.dataset.tone = tone;
   toast.setAttribute("role", tone === "error" ? "alert" : "status");
 
@@ -596,8 +579,7 @@ function showToast(message, { tone = "info", actionLabel = "", onAction = null }
     if (dismissed) return;
     dismissed = true;
     if (timer) window.clearTimeout(timer);
-    toast.classList.add("is-leaving");
-    window.setTimeout(() => toast.remove(), 180);
+    toast.remove();
   }
 
   closeBtn.addEventListener("click", dismissToast);
@@ -612,7 +594,7 @@ function showToast(message, { tone = "info", actionLabel = "", onAction = null }
   });
   toast.addEventListener("mouseleave", startTimer);
 
-  region.appendChild(toast);
+  region.replaceChildren(toast);
   startTimer();
 }
 
@@ -624,54 +606,23 @@ function renderRouteStatusPill() {
 
   const routingInfo = resolveEffectiveRouting(state.provider);
   pill.dataset.tone = routingInfo.statusTone;
-  pill.dataset.status = routingInfo.statusTone;
-  pill.dataset.mode = routingInfo.effectiveMode;
-  pill.dataset.provider = state.provider;
-
-  const tooltipParts = [routingInfo.pillText];
-  if (routingInfo.providerMismatch) {
-    tooltipParts.push(
-      `Warning: Endpoint is pinned to ${routingInfo.modeLabel} while ${PROVIDERS[state.provider]?.name} model is selected.`
-    );
-  } else {
-    tooltipParts.push("Click to configure API routing & tokens.");
-  }
-  pill.title = tooltipParts.join(" — ");
-
-  const dedicatedTextNode = pill.querySelector(
-    "[data-route-text], .route-status-text, .route-label, .pill-text, .pill-label"
-  );
-  if (dedicatedTextNode) {
-    dedicatedTextNode.textContent = routingInfo.pillText;
-  } else {
-    pill.textContent = routingInfo.pillText;
-  }
+  const { providerMismatch, hasCustomUrl, hasAuth, keyStatus } = routingInfo;
+  const status = providerMismatch ? "Mismatch" : !hasCustomUrl ? "Set URL"
+    : !hasAuth ? "Add key" : keyStatus === "Env Key Available" ? "Env key" : keyStatus;
+  pill.textContent = status;
+  pill.title = `${routingInfo.pillText} — ${providerMismatch ? "Change the pinned provider" : "Configure API routing and keys"}`;
+  pill.setAttribute("aria-label", `${status}: ${pill.title}`);
 }
 
 function renderSessionDownloadControls() {
-  const sessionCount = getSessionHistoryItems().length;
-  if (dom.sessionCountBadge) {
-    dom.sessionCountBadge.textContent = String(sessionCount);
-  }
-
-  const disabled = sessionCount === 0 || isDownloadingZip;
-  const titleText =
-    sessionCount === 0
-      ? "Generate at least one image in this session to download a .zip archive."
-      : `Download ${sessionCount} session ${
-          sessionCount === 1 ? "image" : "images"
-        } + manifest.json (.zip)`;
-
-  for (const btn of [
-    dom.downloadSessionBtn,
-    dom.historyDownloadSessionBtn,
-    dom.settingsDownloadSessionBtn,
-  ]) {
-    if (!btn) continue;
-    btn.disabled = disabled;
-    btn.setAttribute("aria-disabled", String(disabled));
-    btn.title = titleText;
-  }
+  const count = getSessionHistoryItems().length;
+  const btn = dom.historyDownloadSessionBtn;
+  dom.sessionCountBadge.textContent = String(count);
+  btn.disabled = count === 0 || isDownloadingZip;
+  btn.title = count === 0
+    ? "Generate an image in this session to download a ZIP."
+    : `Download ${count} session ${count === 1 ? "image" : "images"} and manifest.json`;
+  btn.setAttribute("aria-busy", String(isDownloadingZip));
 }
 
 function renderProviderAndModelControls() {
@@ -681,23 +632,8 @@ function renderProviderAndModelControls() {
     document.body.dataset.provider = state.provider;
   }
 
-  // Provider segmented tabs
-  if (dom.providerTabs) {
-    const buttons = dom.providerTabs.querySelectorAll("[data-provider]");
-    for (const btn of buttons) {
-      const isMatch = btn.dataset.provider === state.provider;
-      btn.classList.toggle("is-active", isMatch);
-      btn.dataset.active = String(isMatch);
-      if (btn.getAttribute("role") === "tab") {
-        btn.setAttribute("aria-selected", String(isMatch));
-      } else {
-        btn.setAttribute("aria-pressed", String(isMatch));
-      }
-    }
-  }
-
-  if (dom.providerSelect && dom.providerSelect.tagName === "SELECT") {
-    dom.providerSelect.value = state.provider;
+  for (const btn of dom.providerTabs.querySelectorAll("[data-provider]")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.provider === state.provider));
   }
 
   // Populate #model-select with grouped Built-in, Polled Endpoint, and Manual models
@@ -774,57 +710,19 @@ function renderProviderAndModelControls() {
     dom.modelSelect.value = modelCap.id;
   }
 
-  if (dom.modelTierBadge) {
-    dom.modelTierBadge.textContent = modelCap.tier;
-    dom.modelTierBadge.dataset.provider = modelCap.provider;
-  }
-
-  if (dom.modelDescriptionBar) {
-    dom.modelDescriptionBar.textContent = modelCap.description;
-  }
+  dom.modelSelect.title = modelCap.name;
+  dom.modelInfoName.textContent = modelCap.name;
+  dom.modelTierBadge.textContent = modelCap.tier;
+  dom.modelDescriptionBar.textContent = modelCap.id === "nai-diffusion-5-full-medium"
+    ? "14 steps, Euler Ancestral. Custom undesired content, CFG rescale and Precise Reference require High effort."
+    : modelCap.description;
 
   renderRouteStatusPill();
 }
 
 // ─── Dynamic 5-Parameter Capability Controls ────────────────────────────────
 
-function updateThinkingGroupHeading(paramName) {
-  const group = dom.thinkingControlGroup;
-  if (!group) return;
-
-  const targetTitle = paramName === "complexity" ? "Complexity" : "Thinking";
-  const explicit = group.querySelector(
-    "#thinking-label, [data-thinking-label], [data-control-title], .control-title, .param-title, .control-name"
-  );
-  if (explicit && !explicit.querySelector("input")) {
-    explicit.textContent = targetTitle;
-    return;
-  }
-
-  const label = group.querySelector('label[for="toggle-thinking"], .control-label');
-  if (!label) return;
-  if (!label.querySelector("input")) {
-    label.textContent = targetTitle;
-    return;
-  }
-  for (const child of Array.from(label.childNodes)) {
-    if (
-      child.nodeType === Node.ELEMENT_NODE &&
-      child.tagName !== "INPUT" &&
-      !child.querySelector("input") &&
-      child.textContent.trim().length > 0
-    ) {
-      child.textContent = targetTitle;
-      return;
-    }
-    if (child.nodeType === Node.TEXT_NODE && child.textContent.trim().length > 0) {
-      child.textContent = ` ${targetTitle} `;
-      return;
-    }
-  }
-}
-
-function describeAspectRatioOption(ratio, modelCap) {
+function describeAspectRatioOption(ratio) {
   const parts = String(ratio).split(":").map(Number);
   const rw = parts[0] || 1;
   const rh = parts[1] || 1;
@@ -839,62 +737,24 @@ function describeAspectRatioOption(ratio, modelCap) {
       ? "Landscape"
       : "Portrait";
 
-  if (modelCap?.provider === "novelai") {
-    const tier = state.resolutionEnabled
-      ? state.resolution
-      : modelCap.defaultResolution || "Normal";
-    const dims = resolveNovelAiDimensions(ratio, tier);
-    return `${ratio} · ${orient} (${dims.width}×${dims.height})`;
-  }
   return `${ratio} · ${orient}`;
 }
 
 function renderAspectRatioControls(modelCap) {
-  if (dom.toggleAspectRatio) {
-    dom.toggleAspectRatio.checked = Boolean(state.aspectRatioEnabled);
-    dom.toggleAspectRatio.disabled = false;
+  const { aspectRatios, defaultAspectRatio } = modelCap;
+  if (!aspectRatios.includes(state.aspectRatio)) {
+    state.aspectRatio = defaultAspectRatio || aspectRatios[0];
   }
-
-  const enabled = Boolean(state.aspectRatioEnabled);
-  const ratios = Array.isArray(modelCap.aspectRatios) && modelCap.aspectRatios.length > 0
-    ? modelCap.aspectRatios
-    : ["1:1"];
-  if (!ratios.includes(state.aspectRatio)) {
-    state.aspectRatio = modelCap.defaultAspectRatio || ratios[0];
-  }
-
-  if (dom.aspectRatioOptions) {
-    dom.aspectRatioOptions.classList.toggle("is-disabled", !enabled);
-    dom.aspectRatioOptions.setAttribute("aria-disabled", String(!enabled));
-  }
-  if (dom.aspectRatioAutoBadge) {
-    setVisible(dom.aspectRatioAutoBadge, !enabled);
-  }
-  if (dom.aspectRatioPreviewIcon) {
-    dom.aspectRatioPreviewIcon.innerHTML = buildAspectRatioSvg(state.aspectRatio);
-  }
-  if (dom.aspectRatioSelect) {
-    dom.aspectRatioSelect.disabled = !enabled;
-    dom.aspectRatioSelect.innerHTML = ratios
-      .map((ratio) => {
-        const selected = state.aspectRatio === ratio ? " selected" : "";
-        return `<option value="${escapeHtml(ratio)}"${selected}>${escapeHtml(
-          describeAspectRatioOption(ratio, modelCap)
-        )}</option>`;
-      })
-      .join("");
-    dom.aspectRatioSelect.value = state.aspectRatio;
-  }
-
-  if (stagePinOverlay?.isOpen()) {
-    stagePinOverlay.render();
-  }
+  const select = dom.aspectRatioSelect;
+  select.replaceChildren(new Option("Auto", ""), ...aspectRatios.map(
+    ratio => new Option(describeAspectRatioOption(ratio), ratio)
+  ));
+  select.value = state.aspectRatioEnabled ? state.aspectRatio : "";
+  dom.aspectRatioPreviewIcon.hidden = !state.aspectRatioEnabled;
+  dom.aspectRatioPreviewIcon.innerHTML = state.aspectRatioEnabled ? buildAspectRatioSvg(state.aspectRatio) : "";
 }
 
 function computeResolvedDimensionsHint(modelCap) {
-  if (!modelCap.resolutions || modelCap.resolutions.length === 0) {
-    return "Fixed 1K native output";
-  }
 
   if (modelCap.provider === "openai") {
     const effectiveRatio = state.aspectRatioEnabled ? state.aspectRatio : null;
@@ -906,7 +766,7 @@ function computeResolvedDimensionsHint(modelCap) {
     );
     const sizeLabel =
       solved.size === "auto" ? "Auto" : formatDimensionsLabel(solved.size);
-    return `${sizeLabel} · ${solved.quality}`;
+    return solved.size === "auto" && solved.quality === "auto" ? "" : `${sizeLabel} · ${solved.quality}`;
   }
 
   if (modelCap.provider === "novelai") {
@@ -923,7 +783,7 @@ function computeResolvedDimensionsHint(modelCap) {
 
   // Google Gemini models
   if (!state.resolutionEnabled) {
-    return "Auto (1K default)";
+    return "1K default";
   }
   const resObj =
     modelCap.resolutions.find((r) => r.id === state.resolution) ||
@@ -934,192 +794,48 @@ function computeResolvedDimensionsHint(modelCap) {
     ? state.aspectRatio
     : modelCap.defaultAspectRatio;
   const approxPx = computeGeminiApproxDimensions(effectiveRatio, resObj.id);
-  if (approxPx && effectiveRatio && effectiveRatio !== "1:1") {
-    return `${approxPx} · ${resObj.label}`;
-  }
-  return resObj.hint || resObj.label;
-}
-
-function describeResolutionOption(res, modelCap) {
-  if (modelCap.provider === "novelai") {
-    const ratio = state.aspectRatioEnabled
-      ? state.aspectRatio
-      : modelCap.defaultAspectRatio || "2:3";
-    const dims = resolveNovelAiDimensions(ratio, res.id);
-    const tierNote = dims.width * dims.height <= 1_048_576 ? "≤1MP Opus" : "Anlas";
-    return `${res.label} (${dims.width}×${dims.height} · ${tierNote})`;
-  }
-  if (modelCap.provider === "openai") {
-    return res.hint ? `${res.label} · ${res.hint}` : res.label;
-  }
-  const effectiveRatio = state.aspectRatioEnabled
-    ? state.aspectRatio
-    : modelCap.defaultAspectRatio;
-  const approx = computeGeminiApproxDimensions(effectiveRatio, res.id);
-  if (approx) {
-    return `${res.label} (${approx})`;
-  }
-  return res.hint ? `${res.label} · ${res.hint}` : res.label;
+  return approxPx ? `≈ ${approxPx}` : resObj.hint || "";
 }
 
 function renderResolutionControls(modelCap) {
-  const hasResolutions =
-    Array.isArray(modelCap.resolutions) && modelCap.resolutions.length > 0;
-
-  if (dom.resolutionControlGroup) {
-    dom.resolutionControlGroup.classList.toggle("is-unsupported", !hasResolutions);
-  }
-
-  if (dom.toggleResolution) {
-    dom.toggleResolution.disabled = !hasResolutions;
-    dom.toggleResolution.checked = Boolean(
-      hasResolutions && state.resolutionEnabled
-    );
-  }
-
-  const enabled = Boolean(hasResolutions && state.resolutionEnabled);
-  if (dom.resolutionOptions) {
-    dom.resolutionOptions.classList.toggle("is-disabled", !enabled);
-    dom.resolutionOptions.setAttribute("aria-disabled", String(!enabled));
-  }
-  if (dom.resolutionAutoBadge) {
-    setVisible(dom.resolutionAutoBadge, hasResolutions && !enabled);
-  }
-
-  if (dom.resolutionSelect) {
-    if (!hasResolutions) {
-      dom.resolutionSelect.disabled = true;
-      dom.resolutionSelect.innerHTML = `<option value="">Fixed 1K native output</option>`;
-    } else {
-      const validIds = modelCap.resolutions.map((r) => r.id);
-      if (!validIds.includes(state.resolution)) {
-        state.resolution = modelCap.defaultResolution || validIds[0];
-      }
-      dom.resolutionSelect.disabled = !enabled;
-      dom.resolutionSelect.innerHTML = modelCap.resolutions
-        .map((res) => {
-          const selected = state.resolution === res.id ? " selected" : "";
-          return `<option value="${escapeHtml(res.id)}"${selected}>${escapeHtml(
-            describeResolutionOption(res, modelCap)
-          )}</option>`;
-        })
-        .join("");
-      dom.resolutionSelect.value = state.resolution;
+  const select = dom.resolutionSelect;
+  const tiers = modelCap.resolutions;
+  select.disabled = !tiers.length;
+  if (!tiers.length) {
+    select.replaceChildren(new Option("Fixed 1K output", ""));
+  } else {
+    if (!tiers.some(tier => tier.id === state.resolution)) {
+      state.resolution = modelCap.defaultResolution || tiers[0].id;
     }
+    select.replaceChildren(new Option("Auto", ""), ...tiers.map(
+      tier => new Option(tier.label, tier.id)
+    ));
+    select.value = state.resolutionEnabled ? state.resolution : "";
   }
-
-  if (dom.resolvedDimensionsHint) {
-    const fullHint = !hasResolutions
-      ? "Fixed 1K native output (1024×1024 eq.)"
-      : computeResolvedDimensionsHint(modelCap);
-    dom.resolvedDimensionsHint.textContent = !hasResolutions ? "1K Fixed" : fullHint;
-    dom.resolvedDimensionsHint.title = fullHint;
-  }
+  dom.resolvedDimensionsHint.textContent = tiers.length ? computeResolvedDimensionsHint(modelCap) : "";
 }
 
 function renderThinkingControls(modelCap) {
-  const supported = Boolean(modelCap.thinking && modelCap.thinking.supported);
-  updateThinkingGroupHeading(modelCap.thinking?.paramName || "thinkingLevel");
-
-  if (dom.thinkingControlGroup) {
-    dom.thinkingControlGroup.classList.toggle("is-unsupported", !supported);
-  }
-
-  if (dom.toggleThinking) {
-    dom.toggleThinking.disabled = !supported;
-    dom.toggleThinking.checked = Boolean(supported && state.thinkingEnabled);
-  }
-
-  const container = dom.thinkingOptions;
-  if (!container) return;
-
-  const enabled = Boolean(supported && state.thinkingEnabled);
-  container.classList.toggle("is-disabled", !enabled);
-  container.setAttribute("aria-disabled", String(!enabled));
-
-  if (!supported) {
-    container.innerHTML = `<span class="control-unavailable-note">Not configurable on this model</span>`;
-    return;
-  }
-
-  const autoNote = !enabled
-    ? `<span class="control-auto-note mono">Auto</span>`
-    : "";
-  const chipsHtml = modelCap.thinking.levels
-    .map((lvl) => {
-      const isActive = enabled && state.thinkingLevel === lvl.id;
-      return `<button type="button" class="chip thinking-chip${
-        isActive ? " is-active" : ""
-      }${!enabled ? " is-disabled" : ""}" data-thinking="${escapeHtml(
-        lvl.id
-      )}" data-active="${isActive}" aria-pressed="${isActive}" title="${escapeHtml(
-        lvl.hint || ""
-      )}" ${!enabled ? "disabled" : ""}><span class="chip-label">${escapeHtml(
-        lvl.label
-      )}</span></button>`;
-    })
-    .join("");
-
-  container.innerHTML = autoNote + chipsHtml;
+  const { thinking } = modelCap;
+  dom.thinkingControlGroup.hidden = !thinking.supported;
+  if (!thinking.supported) return;
+  dom.thinkingLabel.textContent = thinking.paramName === "complexity" ? "Complexity" : "Thinking";
+  const options = [{ id: "", label: "Auto", hint: "Use the provider default" }, ...thinking.levels];
+  const selected = state.thinkingEnabled ? state.thinkingLevel : "";
+  dom.thinkingOptions.innerHTML = options.map(level =>
+    `<button type="button" class="chip thinking-chip" data-thinking="${escapeHtml(level.id)}"
+      aria-pressed="${selected === level.id}" title="${escapeHtml(level.hint || "")}">${escapeHtml(level.label)}</button>`
+  ).join("");
 }
 
 function renderToolsControls(modelCap) {
-  const tools = Array.isArray(modelCap.tools) ? modelCap.tools : [];
-  const hasTools = tools.length > 0;
-
-  if (dom.toolsControlGroup) {
-    dom.toolsControlGroup.classList.toggle("is-empty", !hasTools);
-  }
-
-  const container = dom.toolsOptions;
-  let emptyNote = dom.toolsEmptyNote;
-  const noteWasInsideContainer = Boolean(
-    container && emptyNote && container.contains(emptyNote)
-  );
-
-  if (noteWasInsideContainer) {
-    emptyNote.remove();
-  }
-
-  if (container) {
-    if (!hasTools) {
-      container.innerHTML = "";
-    } else {
-      const activeSet = new Set(state.selectedTools);
-      container.innerHTML = tools
-        .map((tool) => {
-          const isActive = activeSet.has(tool.id);
-          return `<button type="button" class="chip tool-chip${
-            isActive ? " is-active" : ""
-          }" data-tool="${escapeHtml(
-            tool.id
-          )}" data-active="${isActive}" aria-pressed="${isActive}" title="${escapeHtml(
-            tool.description || ""
-          )}">${buildToolIconSvg(tool.id)}<span class="chip-label">${escapeHtml(
-            tool.label
-          )}</span></button>`;
-        })
-        .join("");
-    }
-
-    if (!emptyNote) {
-      emptyNote = document.createElement("p");
-      emptyNote.id = "tools-empty-note";
-      emptyNote.className = "control-unavailable-note";
-      emptyNote.textContent = "No auxiliary tools supported by this model";
-      dom.toolsEmptyNote = emptyNote;
-      container.appendChild(emptyNote);
-    } else if (noteWasInsideContainer) {
-      container.appendChild(emptyNote);
-    }
-  }
-
-  if (emptyNote) {
-    if (!emptyNote.textContent.trim()) {
-      emptyNote.textContent = "No auxiliary tools supported by this model";
-    }
-    setVisible(emptyNote, !hasTools);
-  }
+  const tools = modelCap.tools;
+  dom.toolsControlGroup.hidden = !tools.length;
+  dom.toolsOptions.innerHTML = tools.map(tool =>
+    `<button type="button" class="chip tool-chip" data-tool="${escapeHtml(tool.id)}"
+      aria-pressed="${state.selectedTools.includes(tool.id)}" title="${escapeHtml(tool.description || "")}">
+      ${buildToolIconSvg(tool.id)}<span class="chip-label">${escapeHtml(tool.label)}</span></button>`
+  ).join("");
 }
 
 function renderImageCountControls(modelCap) {
@@ -1149,20 +865,10 @@ function renderImageCountControls(modelCap) {
     const forcingTool = (modelCap.tools || []).find(
       (t) => state.selectedTools.includes(t.id) && t.forcesSingleImage
     );
-    let shortHint = `Max ${effectiveMax}`;
-    if (forcingTool) {
-      shortHint = `Fixed 1 (${forcingTool.label})`;
-    } else if (effectiveMax === 1) {
-      shortHint = "Fixed 1";
-    } else {
-      shortHint = `Max ${effectiveMax} · ${
-        modelCap.nativeBatch ? "Native" : "Parallel"
-      }`;
-    }
-    dom.imageCountMaxHint.textContent = shortHint;
-    dom.imageCountMaxHint.title = modelCap.batchNote
-      ? `${shortHint} — ${modelCap.batchNote}`
-      : shortHint;
+    dom.imageCountMaxHint.textContent = effectiveMax === 1 ? "Fixed at 1" : `Max ${effectiveMax}`;
+    dom.imageCountMaxHint.title = forcingTool
+      ? `${forcingTool.label} only supports one image.`
+      : modelCap.batchNote || "";
   }
 }
 
@@ -1172,9 +878,7 @@ function renderReferenceControls(modelCap) {
   const attachedCount = supported ? state.referenceImages.length : 0;
   const atCapacity = supported && attachedCount >= maxRef;
 
-  if (dom.refUploadSection) {
-    dom.refUploadSection.classList.toggle("is-unsupported", !supported);
-  }
+  dom.refCountBadge.hidden = !supported;
 
   if (dom.refUnsupportedNote) {
     if (!dom.refUnsupportedNote.textContent.trim()) {
@@ -1184,18 +888,8 @@ function renderReferenceControls(modelCap) {
     setVisible(dom.refUnsupportedNote, !supported);
   }
 
-  if (dom.refDropzone) {
-    setVisible(dom.refDropzone, supported);
-    dom.refDropzone.classList.toggle("is-disabled", !supported || atCapacity);
-    dom.refDropzone.setAttribute(
-      "aria-disabled",
-      String(!supported || atCapacity)
-    );
-  }
-
-  if (dom.refFileInput) {
-    dom.refFileInput.disabled = !supported || atCapacity;
-  }
+  dom.refDropzone.hidden = !supported;
+  dom.refDropzone.disabled = dom.refFileInput.disabled = !supported || atCapacity;
 
   if (dom.refCountBadge) {
     dom.refCountBadge.textContent = supported
@@ -1349,11 +1043,12 @@ function renderNovelAiCharacters(modelCap) {
     state.naiOptions.selectedCharIndex = Math.max(0, chars.length - 1);
   }
 
+  dom.naiAddCharBtn.disabled = dom.stagePinAddBtn.disabled = chars.length >= maxChars;
   if (dom.naiCharTabCount) {
-    dom.naiCharTabCount.textContent = `${chars.length}/${maxChars}`;
+    dom.naiCharTabCount.textContent = String(chars.length);
   }
   if (dom.naiCharMaxHint) {
-    dom.naiCharMaxHint.textContent = `${chars.length} / ${maxChars} slots (${isV5 ? "V5" : "V4.5"})`;
+    dom.naiCharMaxHint.textContent = `${chars.length} / ${maxChars}`;
   }
   if (dom.naiUseCoordsCheckbox) {
     dom.naiUseCoordsCheckbox.checked = Boolean(state.naiOptions.useCoords);
@@ -1361,22 +1056,22 @@ function renderNovelAiCharacters(modelCap) {
 
   if (dom.naiCharList) {
     if (chars.length === 0) {
-      dom.naiCharList.innerHTML = `<span class="control-muted-note">Click "+ Add Character" or "Place Pins on Canvas" to position up to ${maxChars} characters directly on the preview stage.</span>`;
+      dom.naiCharList.replaceChildren();
     } else {
       dom.naiCharList.innerHTML = chars
         .map((c, idx) => {
           const sel = idx === state.naiOptions.selectedCharIndex;
           return `<div class="nai-char-row${sel ? " is-selected" : ""}" data-char-idx="${idx}">
-            <button type="button" class="mini-btn" data-select-char="${idx}" title="Select character C${
+            <button type="button" class="mini-btn" data-select-char="${idx}" aria-pressed="${sel}" title="Select character C${
             idx + 1
           }">C${idx + 1} (${Number(c.x).toFixed(2)},${Number(c.y).toFixed(2)})</button>
-            <input type="text" class="compact-input" data-char-prompt="${idx}" value="${escapeHtml(
+            <input type="text" class="compact-input" aria-label="Character ${idx + 1} prompt" data-char-prompt="${idx}" value="${escapeHtml(
             c.prompt || ""
           )}" placeholder="Character ${idx + 1} tags (e.g. girl, silver hair, red eyes)…">
-            <input type="text" class="compact-input" data-char-uc="${idx}" value="${escapeHtml(
+            <input type="text" class="compact-input" aria-label="Character ${idx + 1} undesired content" data-char-uc="${idx}" value="${escapeHtml(
             c.uc || ""
           )}" placeholder="Char UC (optional)…">
-            <button type="button" class="mini-btn" data-locate-char="${idx}" title="Position C${
+            <button type="button" class="mini-btn" data-locate-char="${idx}" aria-label="Position character ${idx + 1} on canvas" title="Position C${
             idx + 1
           } on preview canvas">Pin</button>
             <button type="button" class="mini-btn mini-btn--danger" data-remove-char="${idx}" aria-label="Remove character ${
@@ -1397,7 +1092,6 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
   const isV5Medium = modelCap.id === "nai-diffusion-5-full-medium";
   const nai = state.naiOptions;
 
-  setVisible(dom.naiDirectorToolbar, isNai);
   setVisible(dom.stagePinToggleBtn, isNai);
   if (!isNai) {
     setVisible(dom.naiDirectorOptionsBar, false);
@@ -1406,7 +1100,8 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
     }
   }
   setVisible(dom.naiSubtabsBar, isNai);
-  setVisible(dom.naiUcField, isNai);
+  setVisible(dom.naiUcField, isNai && !isV5Medium);
+  setVisible(dom.naiMediumNote, isV5Medium);
   setVisible(dom.naiAdvancedGrid, isNai);
   setVisible(dom.generateAnlasBadge, isNai);
 
@@ -1422,27 +1117,16 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
     return;
   }
 
-  if (dom.naiVersionDiffBadge) {
-    const routingInfo = resolveEffectiveRouting("novelai");
-    const viaProxy = routingInfo.savedProfile ? ` · ${routingInfo.savedProfile.name}` : "";
-    dom.naiVersionDiffBadge.textContent = isV5
-      ? `V5${viaProxy}: 32-ch VAE · Outfit Ref · 22 Chars · 1.5× Anlas`
-      : `V4.5${viaProxy}: Fidelity Slider · Inpaint+Ref · 6 Chars · 1.0× Anlas`;
-  }
-
-  // Sub-tab filtering
+  // Filter only the adjacent NovelAI controls, never the main prompt or output settings.
   const tab = nai.activeSubtab || "all";
   if (dom.naiSubtabsBar) {
     for (const btn of dom.naiSubtabsBar.querySelectorAll("[data-nai-tab]")) {
-      btn.classList.toggle("is-active", btn.dataset.naiTab === tab);
+      btn.setAttribute("aria-pressed", String(btn.dataset.naiTab === tab));
     }
   }
   setVisible(dom.naiPanelSampler, tab === "all" || tab === "sampler");
   setVisible(dom.naiPanelRefs, tab === "all" || tab === "refs");
   setVisible(dom.naiCharsDetails, tab === "all" || tab === "chars");
-  if (tab === "chars" && dom.naiCharsDetails) {
-    dom.naiCharsDetails.open = true;
-  }
 
   // Steps, CFG (0.1 slider + exact numeric input), Rescale, Seed, Sampler, Noise
   const effSteps = isV5Medium ? 14 : nai.steps;
@@ -1461,11 +1145,10 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
     dom.naiStepsVal.textContent = isV5Medium ? "14 (fixed)" : String(effSteps);
   }
   if (dom.naiScaleInput) {
-    const sliderClamped = Math.max(1, Math.min(10, effScale));
-    dom.naiScaleInput.value = sliderClamped.toFixed(1);
+    dom.naiScaleInput.value = String(effScale);
   }
   if (dom.naiScaleNumber && document.activeElement !== dom.naiScaleNumber) {
-    dom.naiScaleNumber.value = effScale.toFixed(1);
+    dom.naiScaleNumber.value = String(effScale);
   }
   if (dom.naiRescaleInput) {
     dom.naiRescaleInput.disabled = isV5Medium;
@@ -1479,11 +1162,6 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
       nai.seed !== "" && nai.seed !== null && nai.seed !== undefined
         ? String(nai.seed)
         : "";
-  }
-  if (dom.naiStepsReadout) {
-    const st = isV5Medium ? "14st (Med)" : `${effSteps}st`;
-    const resStr = !isV5Medium && effRescale > 0 ? ` · R${effRescale.toFixed(2)}` : "";
-    dom.naiStepsReadout.textContent = `${st} · CFG ${effScale.toFixed(1)}${resStr}`;
   }
   if (dom.naiSamplerSelect) {
     dom.naiSamplerSelect.disabled = isV5Medium;
@@ -1499,7 +1177,13 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
   }
 
   // Reference Mode & V5 vs V4.5 Precise Reference differences
-  if (dom.naiRefModeSelect) dom.naiRefModeSelect.value = nai.referenceMode;
+  const precise = nai.referenceMode === "precise";
+  dom.naiRefModeSelect.value = nai.referenceMode;
+  dom.naiRefModeSelect.querySelector('[value="precise"]').disabled = isV5Medium;
+  dom.naiRefModeHint.textContent = precise
+    ? isV5Medium ? "Choose another mode before using a reference with Medium." : "5 Anlas per reference per image."
+    : nai.referenceMode === "vibe" ? "2 Anlas to encode each new vibe. More than four adds 2 Anlas per image."
+    : "Redraw the first reference image using your prompt.";
   if (dom.naiOutfitOption) {
     dom.naiOutfitOption.disabled = !isV5;
     dom.naiOutfitOption.hidden = !isV5;
@@ -1509,10 +1193,10 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
   }
   if (dom.naiPreciseTypeSelect) {
     dom.naiPreciseTypeSelect.value = nai.preciseRefType;
-    setVisible(dom.naiPreciseTypeSelect, nai.referenceMode === "precise");
+    setVisible(dom.naiPreciseTypeSelect, precise && !isV5Medium);
   }
 
-  setVisible(dom.naiPreciseControls, nai.referenceMode === "precise");
+  setVisible(dom.naiPreciseControls, precise && !isV5Medium);
   setVisible(dom.naiVibeControls, nai.referenceMode === "vibe");
   setVisible(dom.naiImg2imgControls, nai.referenceMode === "img2img");
 
@@ -1549,7 +1233,7 @@ function renderNovelAiControls(modelCap = getModelCapabilities(state.model, stat
   const { estimate } = computeCurrentNovelAiEstimate(modelCap);
   if (dom.naiRefCostHint) {
     const sur = estimate.preciseRefAnlas + estimate.vibeOverageAnlas;
-    dom.naiRefCostHint.textContent = `+${sur} Anlas`;
+    dom.naiRefCostHint.textContent = sur && !(precise && isV5Medium) ? `+${sur} Anlas` : "";
   }
 
   renderNovelAiCharacters(modelCap);
@@ -1577,8 +1261,8 @@ function renderUpscaleControls(modelCap = getModelCapabilities(state.model, stat
     }
     const upCost = estimateUpscaleAnlas(w, h);
     sel.innerHTML = [
-      `<option value="nai-4x">Neural 4× (/ai/upscale)</option>`,
-      `<option value="nai-enhance">Enhance 1.5× (Img2Img)</option>`,
+      `<option value="nai-4x">Neural 4×</option>`,
+      `<option value="nai-enhance">Img2Img 1.5×</option>`,
     ].join("");
     if (prevVal === "nai-enhance") sel.value = "nai-enhance";
     if (lbl) {
@@ -1586,6 +1270,7 @@ function renderUpscaleControls(modelCap = getModelCapabilities(state.model, stat
     }
     sel.disabled = !hasImage;
     btn.disabled = !hasImage;
+    btn.title = sel.value === "nai-enhance" ? "Enhance with Img2Img" : "Upscale with NovelAI";
   } else {
     // Gemini, OpenAI, or associated Custom Endpoints -> Prompt-driven target resolution upscale
     const resTiers =
@@ -1596,7 +1281,7 @@ function renderUpscaleControls(modelCap = getModelCapabilities(state.model, stat
     sel.innerHTML = options
       .map(
         (r) =>
-          `<option value="${escapeHtml(r.id)}">Prompt Upscale → ${escapeHtml(
+          `<option value="${escapeHtml(r.id)}">${escapeHtml(
             r.label || r.id
           )}</option>`
       )
@@ -1652,12 +1337,9 @@ function renderHeaderQuotaAndAnlas() {
       hoveredLabel = `Director (${toolId})`;
     }
 
-    if (dom.headerQuotaLabel) {
-      dom.headerQuotaLabel.textContent = `${capacity.tierName} · ${capacity.quotaPercentLeft}%`;
-    }
-    if (dom.headerQuotaFill) {
-      dom.headerQuotaFill.style.width = `${Math.max(2, Math.min(100, capacity.quotaPercentLeft))}%`;
-    }
+    dom.headerQuotaTier.hidden = false;
+    dom.headerQuotaTier.textContent = capacity.tierName;
+    dom.headerQuotaLabel.textContent = `${capacity.quotaPercentLeft}%`;
     if (dom.headerAnlasCostBadge) {
       setVisible(dom.headerAnlasCostBadge, true);
       dom.headerAnlasCostBadge.textContent =
@@ -1749,6 +1431,7 @@ function renderHeaderQuotaAndAnlas() {
   }
 
   // Non-NovelAI (Gemini / OpenAI) compact header quota summary
+  dom.headerQuotaTier.hidden = true;
   setVisible(dom.headerAnlasCostBadge, false);
   setVisible(dom.generateAnlasBadge, false);
   const prov = state.provider;
@@ -1759,33 +1442,24 @@ function renderHeaderQuotaAndAnlas() {
       : Number(state.subscription.openaiMonthlyImageCap) || 0;
   const upstream = state.quota.upstream?.[prov];
 
-  let pctLeft = 100;
-  let pillText = `${prov === "gemini" ? "Gemini" : "OpenAI"} · ${usedMonth} mo`;
-  if (!isNai && prov === "openai" && upstream?.orgUsageVerified && upstream?.monthSpendUsd !== null) {
-    const usdCap = Number(state.subscription.openaiMonthlyUsdCap) || 0;
-    if (usdCap > 0) {
-      pctLeft = Math.max(0, Math.min(100, Math.round(((usdCap - upstream.monthSpendUsd) / usdCap) * 100)));
-      pillText = `OpenAI · ${pctLeft}%`;
-    }
-  } else if (cap > 0) {
-    pctLeft = Math.max(0, Math.min(100, Math.round(((cap - usedMonth) / cap) * 100)));
-    pillText = `${prov === "gemini" ? "Gemini" : "OpenAI"} · ${pctLeft}%`;
-  }
-
-  if (dom.headerQuotaLabel) dom.headerQuotaLabel.textContent = pillText;
-  if (dom.headerQuotaFill) dom.headerQuotaFill.style.width = `${Math.max(4, pctLeft)}%`;
+  const usdCap = prov === "openai" && upstream?.orgUsageVerified && upstream.monthSpendUsd != null
+    ? Number(state.subscription.openaiMonthlyUsdCap) : 0;
+  const limit = usdCap > 0 ? usdCap : cap;
+  const remaining = limit > 0 ? Math.max(0, limit - (usdCap > 0 ? upstream.monthSpendUsd : usedMonth)) : null;
+  const pctLeft = remaining === null ? null : Math.round(100 * remaining / limit);
+  dom.headerQuotaLabel.textContent = pctLeft === null ? `${usedMonth} / mo` : `${pctLeft}% left`;
   if (dom.headerQuotaPopoverBody) {
-    const estLeft = cap > 0 ? `${Math.max(0, cap - usedMonth)} images remaining` : "Uncapped (set target in Settings)";
+    const estLeft = remaining === null ? "No target set" : usdCap > 0 ? `$${remaining.toFixed(2)}` : `${remaining} images`;
     dom.headerQuotaPopoverBody.innerHTML = `
       <div class="qpop-head">
-        <strong style="font-size:0.78rem">${prov === "gemini" ? "Google Gemini" : "OpenAI"} Quota</strong>
-        <span class="qpop-tier-pill">${pctLeft}% LEFT</span>
+        <strong>${prov === "gemini" ? "Google Gemini" : "OpenAI"} quota</strong>
+        ${pctLeft === null ? "" : `<span class="qpop-tier-pill">${pctLeft}% LEFT</span>`}
       </div>
       <div class="qpop-meter-box">
         <div class="qpop-row"><span>Generated This Month:</span><strong>${usedMonth} images</strong></div>
         <div class="qpop-row"><span>Estimated Remaining:</span><strong>${escapeHtml(estLeft)}</strong></div>
       </div>
-      <p class="quota-note">Open Settings → Subscriptions &amp; Quota Usage to sync live API telemetry or adjust monthly targets.</p>
+      <p class="quota-note">Adjust monthly targets in Settings → Quotas &amp; Plans.</p>
     `;
   }
 }
@@ -1796,7 +1470,7 @@ function renderSavedEndpointsUI() {
 
   if (dom.savedEndpointSwitcher) {
     const opts = [
-      `<option value=""${!activeId ? " selected" : ""}>Routing: Direct / Default</option>`,
+      `<option value=""${!activeId ? " selected" : ""}>Default route</option>`,
       ...list.map((ep) => {
         const sel = ep.id === activeId;
         return `<option value="${escapeHtml(ep.id)}"${
@@ -1807,11 +1481,13 @@ function renderSavedEndpointsUI() {
       }),
     ];
     dom.savedEndpointSwitcher.innerHTML = opts.join("");
+    dom.savedEndpointSwitcher.parentElement.hidden = !list.length;
+    dom.savedEndpointSwitcher.title = dom.savedEndpointSwitcher.selectedOptions[0].textContent;
   }
 
   if (dom.vaultEndpointsList) {
     if (list.length === 0) {
-      dom.vaultEndpointsList.innerHTML = `<span class="micro-field-label">No saved custom endpoints yet. Add one below to seal its API key in the server AES-256-GCM vault.</span>`;
+      dom.vaultEndpointsList.innerHTML = `<p class="settings-section-hint">No custom endpoints yet.</p>`;
     } else {
       dom.vaultEndpointsList.innerHTML = list
         .map((ep) => {
@@ -1886,14 +1562,14 @@ async function handleSaveVaultEndpointClick() {
       updateRoutingAndTokens({
         routingPatch: { savedEndpointId: res.endpoint.id },
       });
-      selectProvider(res.endpoint.protocolFamily);
+      selectProvider(res.endpoint.protocolFamily, { skipBranchAutoSwitch: true });
       renderAllCapabilityControls();
     }
     renderSavedEndpointsUI();
     settingsConnectionsCtrl?.renderAll();
     renderRouteStatusPill();
     showToast(
-      `Sealed "${name}" in Server AES-256-GCM Vault (${protocolFamily.toUpperCase()} layout active).`,
+      `Saved “${name}” and switched to ${PROVIDERS[protocolFamily].name}.`,
       { tone: "info" }
     );
   } catch (err) {
@@ -2268,12 +1944,11 @@ function applyPreviewZoom() {
   const viewport = dom.previewViewport;
   const activeItem = getActiveHistoryItem();
 
-  if (dom.zoomResetBtn) {
-    dom.zoomResetBtn.textContent =
-      state.zoom === "fit" ? "Fit" : `${state.zoom}%`;
-  }
-
-  const hasImage = Boolean(activeItem);
+  // Pins refer to the whole image, not the cropped portion of a zoomed preview.
+  const placingPins = stagePinOverlay.isOpen();
+  viewport.inert = placingPins;
+  dom.zoomResetBtn.textContent = placingPins || state.zoom === "fit" ? "Fit" : `${state.zoom}%`;
+  const hasImage = Boolean(activeItem) && !placingPins;
   if (dom.zoomOutBtn) {
     dom.zoomOutBtn.disabled =
       !hasImage || (typeof state.zoom === "number" && state.zoom <= 50);
@@ -2360,8 +2035,14 @@ function updatePreviewActionButtons() {
   const modelCap = getModelCapabilities(state.model, state.provider);
   const supportsRefs = (Number(modelCap.maxReferenceImages) || 0) > 0;
 
-  if (dom.downloadCurrentBtn) {
-    dom.downloadCurrentBtn.disabled = !hasImage;
+  setVisible(dom.zoomControls, hasImage);
+  setVisible(dom.previewActions, hasImage);
+  dom.downloadCurrentBtn.disabled = !hasImage;
+  const showDirector = hasImage && modelCap.provider === "novelai";
+  setVisible(dom.naiDirectorToolbar, showDirector);
+  if (!showDirector) setVisible(dom.naiDirectorOptionsBar, false);
+  for (const button of dom.naiDirectorToolbar.querySelectorAll("button")) {
+    button.disabled = state.isGenerating;
   }
 
   if (dom.useAsRefBtn) {
@@ -2398,6 +2079,7 @@ function renderPreviewBatchStrip(activeItem) {
   }
 
   setVisible(strip, true);
+  const restoreFocus = strip.contains(document.activeElement);
   strip.innerHTML = batchItems
     .map((item, idx) => {
       const isCurrent = item.id === activeItem.id;
@@ -2417,15 +2099,16 @@ function renderPreviewBatchStrip(activeItem) {
       </button>`;
     })
     .join("");
+  if (restoreFocus) strip.querySelector('[aria-pressed="true"]').focus();
 }
 
 function renderPreviewMetaBar(activeItem) {
   const bar = dom.previewMetaBar;
   if (!bar) return;
 
-  setVisible(bar, true);
+  setVisible(bar, Boolean(activeItem));
   if (!activeItem) {
-    bar.innerHTML = `<span class="meta-placeholder">No active exposure selected</span>`;
+    bar.replaceChildren();
     return;
   }
   const modelCap = getModelCapabilities(activeItem.model);
@@ -2671,8 +2354,9 @@ function selectPreviewItem(itemId, { closeMobileDrawer = false } = {}) {
   renderPreviewStage();
   renderHistoryActiveHighlight();
 
-  if (closeMobileDrawer && window.innerWidth < 1120) {
+  if (closeMobileDrawer && isHistoryDrawerOpen()) {
     closeHistoryDrawer();
+    dom.previewStage.scrollIntoView({ block: "center" });
   }
 }
 
@@ -2803,15 +2487,13 @@ function setGeneratingUiState(isGenerating) {
   if (isGenerating) {
     const modelCap = getModelCapabilities(state.model, state.provider);
     const routingInfo = resolveEffectiveRouting(state.provider);
-    const transport =
-      state.provider === "openai"
-        ? state.routing.openaiTransport
-        : state.routing.geminiTransport;
+    const transport = state.provider === "novelai" ? "" : state.provider === "openai"
+      ? state.routing.openaiTransport : state.routing.geminiTransport;
 
     if (dom.previewLoadingMeta) {
       dom.previewLoadingMeta.textContent = `${modelCap.name} · ${
         routingInfo.modeLabel
-      } · ${transport}${state.count > 1 ? ` (${state.count} frames)` : ""}`;
+      }${transport ? ` · ${transport}` : ""}${state.count > 1 ? ` (${state.count} frames)` : ""}`;
     }
     if (dom.previewElapsed) {
       dom.previewElapsed.textContent = "0.0s";
@@ -2861,6 +2543,16 @@ async function handleGenerateSubmit(event) {
   const modelCap = getModelCapabilities(state.model, state.provider);
   const routingInfo = resolveEffectiveRouting(state.provider);
 
+  const medium = modelCap.id === "nai-diffusion-5-full-medium";
+  if (medium && state.referenceImages.length && state.naiOptions.referenceMode === "precise") {
+    setHudCollapsed(false);
+    state.naiOptions.activeSubtab = "refs";
+    renderNovelAiControls(modelCap);
+    dom.naiRefModeSelect.focus();
+    showToast("Choose another reference mode or switch to V5 Full or Curated for Precise Reference.", { tone: "warning" });
+    return;
+  }
+
   if (routingInfo.effectiveMode === "custom" && !routingInfo.hasCustomUrl) {
     showPreviewError(
       new ApiError({
@@ -2873,13 +2565,15 @@ async function handleGenerateSubmit(event) {
     showToast("Custom Endpoint URL required in Settings.", {
       tone: "warning",
       actionLabel: "Open Settings",
-      onAction: () => openSettingsModal(),
+      onAction: () => openSettingsModal({ initialTab: "endpoints" }),
     });
     return;
   }
 
   hidePreviewError();
+  if (stagePinOverlay.isOpen()) stagePinOverlay.close();
   setGeneratingUiState(true);
+  if (!desktopLayout.matches) dom.previewStage.scrollIntoView({ block: "center" });
 
   const maxRef = Number(modelCap.maxReferenceImages) || 0;
   const referenceImages =
@@ -2919,8 +2613,8 @@ async function handleGenerateSubmit(event) {
     naiOptions:
       state.provider === "novelai"
         ? {
-            negativePrompt: state.naiOptions.negativePrompt,
-            ucPreset: state.naiOptions.ucPreset,
+            negativePrompt: medium ? "" : state.naiOptions.negativePrompt,
+            ucPreset: medium ? 0 : state.naiOptions.ucPreset,
             steps: state.naiOptions.steps,
             scale: state.naiOptions.scale,
             cfgRescale: state.naiOptions.cfgRescale,
@@ -3034,61 +2728,28 @@ function setComposerPrompt(text) {
 // ─── Persistent History Section ─────────────────────────────────────────────
 
 function updateHistoryEmptyMessage(filteredCount) {
-  const emptyEl = dom.historyEmpty;
-  if (!emptyEl) return;
+  const empty = dom.historyEmpty;
+  empty.hidden = filteredCount > 0 && state.archiveStatus !== "error";
+  if (empty.hidden) return;
 
-  if (filteredCount > 0) {
-    setVisible(emptyEl, false);
-    return;
-  }
-
-  setVisible(emptyEl, true);
-
-  let title = "No images generated yet";
-  let subtitle =
-    "Enter a prompt and generate your first frame to persist it here.";
-
-  if (!state.historyLoaded) {
-    title = "Loading studio history…";
-    subtitle = "Fetching persisted archive from local storage.";
-  } else if (state.history.length > 0) {
-    const query = state.historySearch.trim();
-    if (query) {
-      title = "No matches for current filter";
-      subtitle = `No persisted images match "${query}".`;
-    } else if (state.historyFilter === "session") {
-      title = "No images generated in this session yet";
-      subtitle =
-        "Switch to All History to browse images persisted from earlier sessions.";
-    }
-  }
-
-  const existingHeading = emptyEl.querySelector(
-    "[data-empty-title], .empty-title, h3, h4, strong"
-  );
-  const existingSub = emptyEl.querySelector(
-    "[data-empty-subtitle], .empty-subtitle, .empty-desc, p"
-  );
-
-  if (existingHeading && existingSub && existingHeading !== existingSub) {
-    existingHeading.textContent = title;
-    existingSub.textContent = subtitle;
-  } else {
-    const preservedSvg = emptyEl.querySelector("svg");
-    const svgHtml = preservedSvg ? preservedSvg.outerHTML : "";
-    emptyEl.innerHTML = `${svgHtml}<strong class="empty-title">${escapeHtml(
-      title
-    )}</strong><p class="empty-subtitle">${escapeHtml(subtitle)}</p>`;
-  }
+  const query = state.historySearch.trim();
+  const session = state.historyFilter === "session";
+  const [title, subtitle] = state.archiveStatus === "loading"
+    ? ["Loading archive…", "Fetching saved images from the studio server."]
+    : state.archiveStatus === "error" ? ["Archive unavailable", "Could not load saved images. Check the studio server and try again."]
+    : query ? ["No matching images", session ? "Try another search or include earlier sessions." : "Try a different prompt, model or category."]
+    : session ? ["No images this session", "Images you generate in this session will appear here."]
+    : ["No saved images", "Generated images and their prompts will appear here."];
+  empty.querySelector(".empty-title").textContent = title;
+  empty.querySelector(".empty-subtitle").textContent = subtitle;
+  dom.historyResetFilters.hidden = state.archiveStatus !== "ready" || (!query && !session);
 }
 
 function renderHistoryActiveHighlight() {
   if (!dom.historyList) return;
-  const cards = dom.historyList.querySelectorAll("[data-history-id]");
-  for (const card of cards) {
-    if (!card.classList.contains("history-card")) continue;
+  for (const card of dom.historyList.querySelectorAll(".history-card")) {
     const isActive = card.dataset.historyId === state.activeItemId;
-    card.classList.toggle("is-active", isActive);
+    card.setAttribute("aria-current", String(isActive));
   }
 }
 
@@ -3096,7 +2757,7 @@ function populateCategorySelectOptions(selectEl, selectedValue = "") {
   if (!selectEl) return;
   const categories = getAllAvailableCategories();
   const optionsHtml = [
-    `<option value="">Date only (No category)</option>`,
+    '<option value="">No category</option>',
     ...categories.map((cat) => {
       const isSel = cat.toLowerCase() === String(selectedValue || "").toLowerCase();
       return `<option value="${escapeHtml(cat)}"${isSel ? " selected" : ""}>${escapeHtml(
@@ -3110,28 +2771,13 @@ function populateCategorySelectOptions(selectEl, selectedValue = "") {
 function renderArchiveOrganizationControls() {
   const { dateMarkingEnabled, groupingMode, activeCategory } = state.organization;
 
-  if (dom.archiveToggleMarking) {
-    dom.archiveToggleMarking.checked = Boolean(dateMarkingEnabled);
-  }
-  setVisible(dom.archiveGroupingSwitch, Boolean(dateMarkingEnabled));
-  setVisible(dom.archiveCategoryToolbar, Boolean(dateMarkingEnabled));
-
-  for (const [btn, mode] of [
-    [dom.groupByDateBtn, "date"],
-    [dom.groupByCategoryBtn, "category"],
-  ]) {
-    if (!btn) continue;
-    const active = groupingMode === mode;
-    btn.classList.toggle("is-active", active);
-    btn.setAttribute("aria-pressed", String(active));
-  }
-
-  populateCategorySelectOptions(dom.activeCategorySelect, activeCategory);
-  populateCategorySelectOptions(dom.settingsActiveCategorySelect, activeCategory);
+  dom.archiveGrouping.value = dateMarkingEnabled ? groupingMode : "";
+  setVisible(dom.archiveCategoryToolbar, dateMarkingEnabled);
+  if (dateMarkingEnabled) populateCategorySelectOptions(dom.activeCategorySelect, activeCategory);
 }
 
 function buildHistoryCardHtml(item, availableCategories) {
-  const modelCap = getModelCapabilities(item.model);
+  const modelCap = getModelCapabilities(item.model, item.provider);
   const modelLabel = modelCap?.name || item.model;
   const isCurrent = item.id === state.activeItemId;
   const isSession = item.sessionId === state.sessionId;
@@ -3174,11 +2820,9 @@ function buildHistoryCardHtml(item, availableCategories) {
     state.organization.groupingMode === "category" &&
     Boolean(dateKey);
 
-  return `<article class="history-card history-item${
-    isCurrent ? " is-active" : ""
-  }" tabindex="0" data-history-id="${escapeHtml(
+  return `<article class="history-card" tabindex="0" data-history-id="${escapeHtml(
     item.id
-  )}" data-active="${isCurrent}" data-provider="${escapeHtml(
+  )}" aria-current="${isCurrent}" data-provider="${escapeHtml(
     item.provider
   )}" aria-label="Preview image: ${escapeHtml(item.prompt.slice(0, 90))}">
     <img class="history-card-thumb history-thumb" src="${escapeHtml(
@@ -3214,7 +2858,7 @@ function buildHistoryCardHtml(item, availableCategories) {
     <div class="history-card-actions">
       <button type="button" class="history-action-btn" data-action="load-settings" data-history-id="${escapeHtml(
         item.id
-      )}" title="Load prompt and model settings into composer">Load</button>
+      )}" title="Load prompt, model and output controls into the composer">Load prompt</button>
       <button type="button" class="history-delete-btn history-action-btn" data-action="delete-item" data-history-id="${escapeHtml(
         item.id
       )}" aria-label="Delete image from history" title="Delete image">
@@ -3237,14 +2881,7 @@ function renderHistorySection() {
     [dom.historyFilterSession, "session"],
   ]) {
     if (!btn) continue;
-    const isActive = state.historyFilter === mode;
-    btn.classList.toggle("is-active", isActive);
-    btn.dataset.active = String(isActive);
-    if (btn.getAttribute("role") === "tab") {
-      btn.setAttribute("aria-selected", String(isActive));
-    } else {
-      btn.setAttribute("aria-pressed", String(isActive));
-    }
+    btn.setAttribute("aria-pressed", String(state.historyFilter === mode));
   }
 
   // Truthful count label
@@ -3252,8 +2889,8 @@ function renderHistorySection() {
     const isFiltered =
       state.historyFilter === "session" ||
       Boolean(state.historySearch.trim());
-    if (!state.historyLoaded) {
-      dom.historyCountLabel.textContent = "Loading…";
+    if (state.archiveStatus !== "ready") {
+      dom.historyCountLabel.textContent = state.archiveStatus === "error" ? "Archive unavailable" : "Loading…";
     } else if (totalCount === 0) {
       dom.historyCountLabel.textContent = "0 images";
     } else if (!isFiltered) {
@@ -3265,24 +2902,10 @@ function renderHistorySection() {
     }
   }
 
-  // Delete all triggers disabled when totalCount === 0
-  if (dom.historyClearAllBtn) {
-    dom.historyClearAllBtn.disabled = totalCount === 0 || isClearingHistory;
-  }
-  if (dom.settingsDeleteHistoryBtn) {
-    dom.settingsDeleteHistoryBtn.disabled = totalCount === 0 || isClearingHistory;
-  }
+  dom.historyRetry.hidden = state.archiveStatus !== "error";
+  dom.settingsDeleteHistoryBtn.disabled = state.archiveStatus !== "ready" || totalCount === 0 || isClearingHistory;
 
   const listEl = dom.historyList;
-  const emptyEl = dom.historyEmpty;
-  const emptyInsideList = Boolean(
-    listEl && emptyEl && listEl.contains(emptyEl)
-  );
-
-  if (emptyInsideList) {
-    emptyEl.remove();
-  }
-
   if (listEl) {
     if (filtered.length === 0) {
       listEl.innerHTML = "";
@@ -3359,9 +2982,6 @@ function renderHistorySection() {
         .join("");
     }
 
-    if (emptyInsideList && emptyEl) {
-      listEl.appendChild(emptyEl);
-    }
   }
 
   updateHistoryEmptyMessage(filtered.length);
@@ -3407,6 +3027,7 @@ function handleAddCategoryFromInput(inputEl, { selectAsActive = false } = {}) {
     updateOrganizationPrefs({ activeCategory: category });
   }
   renderHistorySection();
+  populateCategorySelectOptions(dom.settingsActiveCategorySelect, category || dom.settingsActiveCategorySelect.value);
   renderSettingsCategoryTags();
   showToast(
     added
@@ -3420,7 +3041,10 @@ function loadHistoryItemSettingsIntoComposer(itemId) {
   const item = state.history.find((it) => it.id === itemId);
   if (!item) return;
 
-  const { modelCap, trimmedRefCount } = selectModel(item.model);
+  if (isHistoryDrawerOpen()) closeHistoryDrawer();
+  if (item.provider !== state.provider) selectProvider(item.provider);
+  const { modelCap, trimmedRefCount } = selectModel(item.model, item.provider);
+  renderSavedEndpointsUI();
   setComposerPrompt(item.prompt);
 
   if (item.aspectRatio && modelCap.aspectRatios.includes(item.aspectRatio)) {
@@ -3472,7 +3096,7 @@ function loadHistoryItemSettingsIntoComposer(itemId) {
 
 async function handleDeleteSingleHistoryItem(itemId, buttonEl) {
   if (!itemId) return;
-  const card = buttonEl?.closest("[data-history-id]");
+  const card = buttonEl?.closest(".history-card");
   if (buttonEl) buttonEl.disabled = true;
   if (card) card.classList.add("is-deleting");
 
@@ -3505,15 +3129,6 @@ async function handleDeleteSingleHistoryItem(itemId, buttonEl) {
   }
 }
 
-function toggleHistoryConfirmBar(show) {
-  setVisible(dom.historyConfirmBar, show);
-  if (show) {
-    dom.cancelDeleteHistoryBtn?.focus();
-  } else {
-    dom.historyClearAllBtn?.focus();
-  }
-}
-
 function toggleSettingsDeleteConfirm(show) {
   setVisible(dom.settingsDeleteConfirm, show);
   if (show) {
@@ -3527,14 +3142,8 @@ async function executeDeleteAllHistory() {
   if (isClearingHistory) return;
   isClearingHistory = true;
 
-  for (const btn of [
-    dom.confirmDeleteHistoryBtn,
-    dom.cancelDeleteHistoryBtn,
-    dom.settingsConfirmDeleteBtn,
-    dom.settingsCancelDeleteBtn,
-  ]) {
-    if (btn) btn.disabled = true;
-  }
+  dom.settingsConfirmDeleteBtn.disabled = true;
+  dom.settingsCancelDeleteBtn.disabled = true;
 
   try {
     const res = await deleteAllHistory();
@@ -3543,7 +3152,6 @@ async function executeDeleteAllHistory() {
     state.activeBatchId = null;
     state.zoom = "fit";
 
-    setVisible(dom.historyConfirmBar, false);
     setVisible(dom.settingsDeleteConfirm, false);
 
     renderSessionDownloadControls();
@@ -3563,14 +3171,8 @@ async function executeDeleteAllHistory() {
     });
   } finally {
     isClearingHistory = false;
-    for (const btn of [
-      dom.confirmDeleteHistoryBtn,
-      dom.cancelDeleteHistoryBtn,
-      dom.settingsConfirmDeleteBtn,
-      dom.settingsCancelDeleteBtn,
-    ]) {
-      if (btn) btn.disabled = false;
-    }
+    dom.settingsConfirmDeleteBtn.disabled = false;
+    dom.settingsCancelDeleteBtn.disabled = false;
     renderHistorySection();
   }
 }
@@ -3622,60 +3224,40 @@ function isHistoryDrawerOpen() {
   return Boolean(dom.historyPanel?.classList.contains("is-open"));
 }
 
-function toggleHistoryDrawerOrRail() {
+function syncArchiveLayout() {
   const panel = dom.historyPanel;
-  if (!panel) return;
-
-  if (window.innerWidth < 1120) {
-    const opening = !panel.classList.contains("is-open");
-    if (opening) {
-      lastHistoryTriggerEl = document.activeElement;
-      panel.classList.add("is-open");
-      if (dom.historyDrawerScrim) {
-        dom.historyDrawerScrim.style.pointerEvents = "auto";
-      }
-      dom.toggleHistoryBtn?.setAttribute("aria-expanded", "true");
-      dom.closeHistoryBtn?.focus();
-    } else {
-      closeHistoryDrawer();
-    }
+  const drawer = !desktopLayout.matches;
+  if (!drawer) panel.classList.remove("is-open");
+  const visible = drawer ? isHistoryDrawerOpen() : !panel.classList.contains("is-collapsed");
+  dom.toggleHistoryBtn.setAttribute("aria-expanded", String(visible));
+  if (drawer) {
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
   } else {
-    const collapsed = panel.classList.toggle("is-collapsed");
-    document.body?.classList.toggle("history-collapsed", collapsed);
-    dom.toggleHistoryBtn?.setAttribute("aria-expanded", String(!collapsed));
-    window.requestAnimationFrame(applyPreviewZoom);
+    panel.removeAttribute("role");
+    panel.removeAttribute("aria-modal");
   }
+  if (!visible && panel.contains(document.activeElement)) dom.toggleHistoryBtn.focus();
+  panel.inert = !visible;
+  window.requestAnimationFrame(applyPreviewZoom);
+}
+
+function toggleHistoryDrawerOrRail() {
+  dom.historyPanel.classList.toggle(desktopLayout.matches ? "is-collapsed" : "is-open");
+  syncArchiveLayout();
+  if (isHistoryDrawerOpen()) dom.closeHistoryBtn.focus();
 }
 
 function closeHistoryDrawer() {
-  if (!dom.historyPanel) return;
-  const wasOpen = dom.historyPanel.classList.contains("is-open");
   dom.historyPanel.classList.remove("is-open");
-  if (dom.historyDrawerScrim) {
-    dom.historyDrawerScrim.style.pointerEvents = "";
-  }
-  if (window.innerWidth < 1120) {
-    dom.toggleHistoryBtn?.setAttribute("aria-expanded", "false");
-  }
-  if (
-    wasOpen &&
-    lastHistoryTriggerEl &&
-    typeof lastHistoryTriggerEl.focus === "function"
-  ) {
-    lastHistoryTriggerEl.focus();
-    lastHistoryTriggerEl = null;
-  }
+  syncArchiveLayout();
+  dom.toggleHistoryBtn.focus({ preventScroll: true });
 }
 
 // ─── Settings Modal & Token Visibility ──────────────────────────────────────
 
 function isSettingsModalOpen() {
-  const modal = dom.settingsModal;
-  if (!modal) return false;
-  if (typeof HTMLDialogElement !== "undefined" && modal instanceof HTMLDialogElement) {
-    return modal.open;
-  }
-  return modal.classList.contains("is-open") && !modal.hidden;
+  return !dom.settingsModal.hidden;
 }
 
 function getSelectedRoutingModeRadio() {
@@ -3726,6 +3308,7 @@ function resetTokenVisibilityToPassword() {
     [dom.geminiTokenInput, dom.toggleGeminiTokenVis],
     [dom.novelaiTokenInput, dom.toggleNovelaiTokenVis],
     [dom.customTokenInput, dom.toggleCustomTokenVis],
+    [dom.llmConnKey, dom.llmToggleKeyVis],
   ]) {
     if (input) input.type = "password";
     if (btn) {
@@ -3744,7 +3327,6 @@ function toggleTokenInputVisibility(input, btn) {
   input.type = makeVisible ? "text" : "password";
   btn.setAttribute("aria-pressed", String(makeVisible));
   btn.classList.toggle("is-active", makeVisible);
-  btn.setAttribute("aria-label", makeVisible ? "Hide token" : "Show token");
   if (!btn.querySelector("svg")) {
     btn.textContent = makeVisible ? "Hide" : "Show";
   }
@@ -3791,7 +3373,7 @@ function renderSettingsCategoryTags() {
   if (!container) return;
   const customCats = state.organization.customCategories;
   if (customCats.length === 0) {
-    container.innerHTML = `<span class="micro-field-label">No custom categories added yet (grouping defaults to Date).</span>`;
+    container.innerHTML = `<span class="settings-section-hint">No custom categories yet.</span>`;
     return;
   }
   container.innerHTML = customCats
@@ -4141,33 +3723,14 @@ function populateSettingsFormFromState() {
     dom.openaiTransportSelect.value = routing.openaiTransport || "images";
   }
 
-  if (dom.openaiTokenInput) {
-    dom.openaiTokenInput.value = tokens.openaiToken || "";
-    if (state.health.serverEnvTokens?.openai && !tokens.openaiToken) {
-      dom.openaiTokenInput.placeholder =
-        "Using server OPENAI_API_KEY fallback (enter to override)";
-    }
-  }
-  if (dom.openaiAdminTokenInput) {
-    dom.openaiAdminTokenInput.value = tokens.openaiAdminToken || "";
-    if (state.health.serverEnvTokens?.openaiAdmin && !tokens.openaiAdminToken) {
-      dom.openaiAdminTokenInput.placeholder =
-        "Using server OPENAI_ADMIN_KEY fallback (enter to override)";
-    }
-  }
-  if (dom.geminiTokenInput) {
-    dom.geminiTokenInput.value = tokens.geminiToken || "";
-    if (state.health.serverEnvTokens?.gemini && !tokens.geminiToken) {
-      dom.geminiTokenInput.placeholder =
-        "Using server GEMINI_API_KEY fallback (enter to override)";
-    }
-  }
-  if (dom.novelaiTokenInput) {
-    dom.novelaiTokenInput.value = tokens.novelaiToken || "";
-    if (state.health.serverEnvTokens?.novelai && !tokens.novelaiToken) {
-      dom.novelaiTokenInput.placeholder =
-        "Using server NOVELAI_API_KEY fallback (enter to override)";
-    }
+  for (const [provider, input] of [
+    ["openai", dom.openaiTokenInput],
+    ["openaiAdmin", dom.openaiAdminTokenInput],
+    ["gemini", dom.geminiTokenInput],
+    ["novelai", dom.novelaiTokenInput],
+  ]) {
+    input.value = tokens[`${provider}Token`] || "";
+    if (state.health.serverEnvTokens?.[provider]) input.placeholder = "Using server key";
   }
   if (dom.customTokenInput) {
     dom.customTokenInput.value = tokens.customToken || "";
@@ -4215,12 +3778,7 @@ function populateSettingsFormFromState() {
   updateNamingLivePreview();
 
   // Date Marking & Categorization
-  if (dom.enableDateMarkingCheckbox) {
-    dom.enableDateMarkingCheckbox.checked = Boolean(organization.dateMarkingEnabled);
-  }
-  if (dom.groupingModeSelect) {
-    dom.groupingModeSelect.value = organization.groupingMode || "date";
-  }
+  dom.groupingModeSelect.value = organization.dateMarkingEnabled ? organization.groupingMode : "";
   populateCategorySelectOptions(
     dom.settingsActiveCategorySelect,
     organization.activeCategory
@@ -4247,43 +3805,14 @@ function openSettingsModal({ focusTokenForProvider = "", initialTab = "" } = {})
 
   lastSettingsTriggerEl = document.activeElement;
   populateSettingsFormFromState();
-  renderSessionDownloadControls();
   refreshServerStats();
-  if (dom.settingsBackdrop) {
-    dom.settingsBackdrop.hidden = false;
-    dom.settingsBackdrop.removeAttribute("hidden");
-    dom.settingsBackdrop.classList.add("is-open");
-    dom.settingsBackdrop.setAttribute("aria-hidden", "false");
-  }
-
+  dom.settingsBackdrop.hidden = false;
   modal.hidden = false;
-  modal.removeAttribute("hidden");
-  modal.classList.add("is-open");
-  modal.setAttribute("aria-hidden", "false");
-
-  if (
-    typeof HTMLDialogElement !== "undefined" &&
-    modal instanceof HTMLDialogElement &&
-    typeof modal.showModal === "function"
-  ) {
-    if (!modal.open) {
-      try {
-        modal.showModal();
-      } catch {
-        modal.setAttribute("open", "");
-      }
-    }
-  }
-
-  document.body?.classList.add("modal-open");
 
   // Direct focus to requested settings tab (e.g. "llm" from Prompt Composer or "endpoints" from missing_token)
-  if (initialTab) {
-    settingsConnectionsCtrl?.activateTab(initialTab);
-  } else if (focusTokenForProvider) {
-    settingsConnectionsCtrl?.activateTab("endpoints");
-  }
+  settingsConnectionsCtrl.activateTab(initialTab || (focusTokenForProvider ? "endpoints" : "workspace"));
   window.requestAnimationFrame(() => {
+    if (modal.hidden) return;
     if (focusTokenForProvider) {
       const effectiveMode = resolveEffectiveRouting(focusTokenForProvider)
         .effectiveMode;
@@ -4304,10 +3833,7 @@ function openSettingsModal({ focusTokenForProvider = "", initialTab = "" } = {})
         return;
       }
     }
-    const firstFocusable = modal.querySelector(
-      'input:not([disabled]):not([type="hidden"]), select:not([disabled]), button:not([disabled])'
-    );
-    (firstFocusable || dom.closeSettingsBtn || modal).focus();
+    modal.querySelector('[role="tab"][aria-selected="true"]').focus();
   });
 }
 
@@ -4317,34 +3843,10 @@ function closeSettingsModal() {
 
   resetTokenVisibilityToPassword();
   setVisible(dom.settingsDeleteConfirm, false);
-  modal.classList.remove("is-open");
-
-  if (
-    typeof HTMLDialogElement !== "undefined" &&
-    modal instanceof HTMLDialogElement &&
-    typeof modal.close === "function"
-  ) {
-    if (modal.open) {
-      try {
-        modal.close();
-      } catch {
-        modal.removeAttribute("open");
-      }
-    }
-  } else {
-    modal.hidden = true;
-    modal.setAttribute("hidden", "");
-    modal.setAttribute("aria-hidden", "true");
-  }
-
-  if (dom.settingsBackdrop) {
-    dom.settingsBackdrop.classList.remove("is-open");
-    dom.settingsBackdrop.hidden = true;
-    dom.settingsBackdrop.setAttribute("hidden", "");
-    dom.settingsBackdrop.setAttribute("aria-hidden", "true");
-  }
-
-  document.body?.classList.remove("modal-open");
+  modal.hidden = true;
+  dom.settingsBackdrop.hidden = true;
+  document.documentElement.dataset.layout = state.layoutTheme;
+  window.requestAnimationFrame(applyPreviewZoom);
 
   if (
     lastSettingsTriggerEl &&
@@ -4366,12 +3868,13 @@ function handleSaveSettings(event) {
 
   if (selectedMode === "custom") {
     if (!customUrl) {
+      settingsConnectionsCtrl.activateTab("endpoints");
       if (dom.settingsStatusMsg) {
         dom.settingsStatusMsg.textContent =
           "Enter a Custom Endpoint URL (e.g. https://gateway.example.com/v1).";
         dom.settingsStatusMsg.dataset.tone = "error";
       }
-      dom.customEndpointUrl?.focus();
+      dom.customEndpointUrl.focus();
       return;
     }
     try {
@@ -4380,12 +3883,13 @@ function handleSaveSettings(event) {
         throw new Error("Invalid protocol");
       }
     } catch {
+      settingsConnectionsCtrl.activateTab("endpoints");
       if (dom.settingsStatusMsg) {
         dom.settingsStatusMsg.textContent =
           "Custom Endpoint URL must be a valid http:// or https:// URL.";
         dom.settingsStatusMsg.dataset.tone = "error";
       }
-      dom.customEndpointUrl?.focus();
+      dom.customEndpointUrl.focus();
       return;
     }
   }
@@ -4436,19 +3940,15 @@ function handleSaveSettings(event) {
     namingEnabled: Boolean(dom.enableCustomNamingCheckbox?.checked),
     namingTemplate:
       dom.namingTemplateInput?.value.trim() || DEFAULT_NAMING_TEMPLATE,
-    dateMarkingEnabled: Boolean(dom.enableDateMarkingCheckbox?.checked),
-    groupingMode: dom.groupingModeSelect?.value || "date",
+    dateMarkingEnabled: Boolean(dom.groupingModeSelect.value),
+    groupingMode: dom.groupingModeSelect.value || state.organization.groupingMode,
     activeCategory: dom.settingsActiveCategorySelect?.value || "",
   });
 
-  if (dom.settingsStatusMsg) {
-    dom.settingsStatusMsg.textContent = "Settings saved.";
-    dom.settingsStatusMsg.dataset.tone = "success";
-  }
-
-  renderRouteStatusPill();
+  renderProviderAndModelControls();
   renderHistorySection();
   renderQuotaCards();
+  renderHeaderQuotaAndAnlas();
 
   // Clear stale missing_token error banner if user just supplied credentials
   if (
@@ -4469,21 +3969,31 @@ function trapModalTabFocus(event, containerEl) {
   if (event.key !== "Tab" || !containerEl) return;
   const focusables = Array.from(
     containerEl.querySelectorAll(
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      'a[href], button, textarea, input, select, details > summary, [tabindex]'
     )
-  ).filter((el) => !el.hidden && el.offsetParent !== null);
+  ).filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") && el.getClientRects().length > 0);
 
   if (focusables.length === 0) return;
   const first = focusables[0];
   const last = focusables[focusables.length - 1];
 
-  if (event.shiftKey && document.activeElement === first) {
+  if (!containerEl.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
     last.focus();
   } else if (!event.shiftKey && document.activeElement === last) {
     event.preventDefault();
     first.focus();
   }
+}
+
+function setHudCollapsed(collapsed) {
+  state.hudParamsCollapsed = collapsed;
+  dom.controlsDock.classList.toggle("is-hud-collapsed", collapsed);
+  dom.hudToggleParamsBtn.setAttribute("aria-expanded", String(!collapsed));
+  dom.hudToggleParamsBtn.textContent = collapsed ? "Show parameters" : "Hide parameters";
 }
 
 // ─── Event Listeners Wiring ─────────────────────────────────────────────────
@@ -4504,7 +4014,13 @@ function bindEvents() {
     }
   }
 
-  // Provider tabs & optional provider select
+  // Provider tabs and model details
+  document.addEventListener("click", (event) => {
+    if (!dom.modelInfo.contains(event.target)) dom.modelInfo.open = false;
+  });
+  dom.modelInfo.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !dom.modelInfo.contains(event.relatedTarget)) dom.modelInfo.open = false;
+  });
   dom.providerTabs?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-provider]");
     if (!btn) return;
@@ -4515,28 +4031,7 @@ function bindEvents() {
     settingsConnectionsCtrl?.renderAll();
     if (connectionSwitched && boundEndpoint) {
       showToast(
-        `Auto-connected ${PROVIDERS[btn.dataset.provider]?.name} → Vault "${boundEndpoint.name}".`,
-        { tone: "info" }
-      );
-    }
-    if (trimmedRefCount > 0) {
-      showToast(
-        `Trimmed reference images to ${modelCap.maxReferenceImages} max for ${modelCap.name}.`,
-        { tone: "warning" }
-      );
-    }
-  });
-
-  dom.providerSelect?.addEventListener("change", (e) => {
-    if (e.target.tagName !== "SELECT") return;
-    const { modelCap, trimmedRefCount, boundEndpoint, connectionSwitched } =
-      selectProvider(e.target.value);
-    renderAllCapabilityControls();
-    renderSavedEndpointsUI();
-    settingsConnectionsCtrl?.renderAll();
-    if (connectionSwitched && boundEndpoint) {
-      showToast(
-        `Auto-connected ${PROVIDERS[e.target.value]?.name} → Vault "${boundEndpoint.name}".`,
+        `Selected “${boundEndpoint.name}” for ${PROVIDERS[btn.dataset.provider]?.name}.`,
         { tone: "info" }
       );
     }
@@ -4560,53 +4055,32 @@ function bindEvents() {
     }
   });
 
-  // Aspect ratio toggle & dropdown selector
-  dom.toggleAspectRatio?.addEventListener("change", (e) => {
-    setParameterToggle("aspectRatio", e.target.checked);
+  // Auto omits the override while retaining the last explicit value for history and imports.
+  dom.aspectRatioSelect.addEventListener("change", ({ target }) => {
+    if (target.value) state.aspectRatio = target.value;
+    setParameterToggle("aspectRatio", Boolean(target.value));
     const modelCap = getModelCapabilities(state.model, state.provider);
     renderAspectRatioControls(modelCap);
     renderResolutionControls(modelCap);
     renderHeaderQuotaAndAnlas();
+    if (stagePinOverlay.isOpen()) stagePinOverlay.render();
   });
 
-  dom.aspectRatioSelect?.addEventListener("change", (e) => {
-    if (!e.target.value) return;
-    state.aspectRatio = e.target.value;
-    const modelCap = getModelCapabilities(state.model, state.provider);
-    renderAspectRatioControls(modelCap);
-    renderResolutionControls(modelCap);
+  dom.resolutionSelect.addEventListener("change", ({ target }) => {
+    if (target.value) state.resolution = target.value;
+    setParameterToggle("resolution", Boolean(target.value));
+    renderResolutionControls(getModelCapabilities(state.model, state.provider));
     renderHeaderQuotaAndAnlas();
   });
 
-  // Resolution toggle & dropdown selector
-  dom.toggleResolution?.addEventListener("change", (e) => {
-    setParameterToggle("resolution", e.target.checked);
-    const modelCap = getModelCapabilities(state.model, state.provider);
-    renderAspectRatioControls(modelCap);
-    renderResolutionControls(modelCap);
-    renderHeaderQuotaAndAnlas();
-  });
-
-  dom.resolutionSelect?.addEventListener("change", (e) => {
-    if (!e.target.value) return;
-    state.resolution = e.target.value;
-    const modelCap = getModelCapabilities(state.model, state.provider);
-    renderAspectRatioControls(modelCap);
-    renderResolutionControls(modelCap);
-    renderHeaderQuotaAndAnlas();
-  });
-
-  // Thinking / Complexity toggle & chip delegation
-  dom.toggleThinking?.addEventListener("change", (e) => {
-    setParameterToggle("thinking", e.target.checked);
-    renderThinkingControls(getModelCapabilities(state.model, state.provider));
-  });
-
-  dom.thinkingOptions?.addEventListener("click", (e) => {
+  dom.thinkingOptions.addEventListener("click", (e) => {
     const chip = e.target.closest("[data-thinking]");
-    if (!chip || chip.disabled) return;
-    state.thinkingLevel = chip.dataset.thinking;
-    renderThinkingControls(getModelCapabilities(state.model, state.provider));
+    if (!chip) return;
+    if (chip.dataset.thinking) state.thinkingLevel = chip.dataset.thinking;
+    setParameterToggle("thinking", Boolean(chip.dataset.thinking));
+    for (const option of dom.thinkingOptions.children) {
+      option.setAttribute("aria-pressed", String(option === chip));
+    }
   });
 
   // Auxiliary model tools chip delegation
@@ -4625,7 +4099,7 @@ function bindEvents() {
         renderCheckerboardState();
       }
     }
-    renderToolsControls(modelCap);
+    chip.setAttribute("aria-pressed", String(idx < 0));
     renderImageCountControls(modelCap);
     renderHeaderQuotaAndAnlas();
   });
@@ -4671,27 +4145,8 @@ function bindEvents() {
   dom.generationForm?.addEventListener("submit", handleGenerateSubmit);
 
   // Reference image upload: browse, drag-drop, paste, clear, remove
-  dom.refDropzone?.addEventListener("click", (e) => {
-    if (e.target.closest("button")) return;
-    const modelCap = getModelCapabilities(state.model, state.provider);
-    if (
-      (Number(modelCap.maxReferenceImages) || 0) === 0 ||
-      state.referenceImages.length >= modelCap.maxReferenceImages
-    ) {
-      return;
-    }
-    dom.refFileInput?.click();
-  });
-
-  dom.refDropzone?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      if (e.target.closest("button")) return;
-      e.preventDefault();
-      dom.refDropzone.click();
-    }
-  });
-
-  dom.refFileInput?.addEventListener("change", (e) => {
+  dom.refDropzone.addEventListener("click", () => dom.refFileInput.click());
+  dom.refFileInput.addEventListener("change", (e) => {
     const files = e.target.files;
     if (files && files.length > 0) {
       ingestReferenceFiles(files, "upload");
@@ -4699,40 +4154,9 @@ function bindEvents() {
     e.target.value = "";
   });
 
-  dom.refDropzone?.addEventListener("dragenter", (e) => {
-    e.preventDefault();
-    const modelCap = getModelCapabilities(state.model, state.provider);
-    if ((Number(modelCap.maxReferenceImages) || 0) > 0) {
-      dom.refDropzone.classList.add("is-dragover");
-    }
-  });
-
-  dom.refDropzone?.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    const modelCap = getModelCapabilities(state.model, state.provider);
-    if ((Number(modelCap.maxReferenceImages) || 0) > 0) {
-      dom.refDropzone.classList.add("is-dragover");
-    }
-  });
-
-  dom.refDropzone?.addEventListener("dragleave", (e) => {
-    if (!dom.refDropzone.contains(e.relatedTarget)) {
-      dom.refDropzone.classList.remove("is-dragover");
-    }
-  });
-
-  dom.refDropzone?.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dom.refDropzone.classList.remove("is-dragover");
-    const files = e.dataTransfer?.files;
-    if (files && files.length > 0) {
-      ingestReferenceFiles(files, "drop");
-    }
-  });
-
-  // Global clipboard image paste (does not interfere with plain-text paste)
+  // File drops have one owner in drop-import.js, including the Add images button.
   document.addEventListener("paste", (e) => {
-    if (isSettingsModalOpen() || dropImportCtrl?.isModalOpen()) return;
+    if (isOtherModalOpen() || dropImportCtrl.isModalOpen()) return;
     const items = Array.from(e.clipboardData?.items || []);
     const imageFiles = items
       .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
@@ -4880,8 +4304,7 @@ function bindEvents() {
       setHeaderQuotaOpen(false);
     }
   });
-  dom.headerQuotaPill?.addEventListener("click", (e) => {
-    e.stopPropagation();
+  dom.headerQuotaPill?.addEventListener("click", () => {
     isQuotaPopoverPinned = !isQuotaPopoverPinned;
     if (isQuotaPopoverPinned) renderHeaderQuotaAndAnlas();
     setHeaderQuotaOpen(isQuotaPopoverPinned);
@@ -4893,22 +4316,22 @@ function bindEvents() {
     }
   });
 
-  // HUD Floating Parameter Collapse Toggle (Option 3 Layout Theme)
-  dom.hudToggleParamsBtn?.addEventListener("click", () => {
-    state.hudParamsCollapsed = !state.hudParamsCollapsed;
-    dom.controlsDock?.classList.toggle("is-hud-collapsed", state.hudParamsCollapsed);
-    dom.hudToggleParamsBtn.setAttribute("aria-expanded", String(!state.hudParamsCollapsed));
-    dom.hudToggleParamsBtn.textContent = state.hudParamsCollapsed
-      ? "Parameters ▴"
-      : "Parameters ▾";
-  });
+  // Reserve space for the floating dock below the image, filmstrip and metadata.
+  new ResizeObserver(() => {
+    dom.previewStage.style.setProperty("--hud-clearance", `${dom.controlsDock.offsetHeight + 24}px`);
+    if (state.layoutTheme === "canvas-hud" && state.zoom !== "fit") applyPreviewZoom();
+  }).observe(dom.controlsDock);
+  setHudCollapsed(true);
+  dom.hudToggleParamsBtn.addEventListener("click", () => setHudCollapsed(!state.hudParamsCollapsed));
 
-  // NovelAI Sub-Tabs, Sliders, Reference Modes & 2D Character Positioning Pad
+  // NovelAI section filters, sampling, references and character positioning
   dom.naiSubtabsBar?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-nai-tab]");
     if (!btn) return;
     state.naiOptions.activeSubtab = btn.dataset.naiTab;
+    if (btn.dataset.naiTab === "chars") dom.naiCharsDetails.open = true;
     renderNovelAiControls();
+    dom.naiSubtabsBar.scrollIntoView({ block: "nearest" });
   });
   dom.naiUcInput?.addEventListener("input", (e) => {
     state.naiOptions.negativePrompt = e.target.value;
@@ -4938,14 +4361,8 @@ function bindEvents() {
     state.naiOptions.scale = Math.round(Math.max(0, Math.min(15, val)) * 100) / 100;
     renderNovelAiControls();
   });
-  dom.naiScaleNumber?.addEventListener("change", (e) => {
-    const val = Number(e.target.value);
-    const safe = Number.isFinite(val)
-      ? Math.round(Math.max(0, Math.min(15, val)) * 100) / 100
-      : 5.0;
-    state.naiOptions.scale = safe;
-    e.target.value = safe.toFixed(1);
-    renderNovelAiControls();
+  dom.naiScaleNumber.addEventListener("blur", (e) => {
+    e.target.value = String(state.naiOptions.scale);
   });
   dom.naiRescaleInput?.addEventListener("input", (e) => {
     const val = Number(e.target.value);
@@ -4990,14 +4407,14 @@ function bindEvents() {
     renderNovelAiControls();
   });
   dom.naiPreciseStrengthInput?.addEventListener("input", (e) => {
-    state.naiOptions.preciseStrength = Number(e.target.value) || 1;
+    state.naiOptions.preciseStrength = e.target.valueAsNumber;
     renderNovelAiControls();
   });
   dom.naiPreferOutfitCheckbox?.addEventListener("change", (e) => {
     state.naiOptions.preferSameOutfit = Boolean(e.target.checked);
   });
   dom.naiPreciseFidelityInput?.addEventListener("input", (e) => {
-    state.naiOptions.preciseFidelity = Number(e.target.value) || 0.8;
+    state.naiOptions.preciseFidelity = e.target.valueAsNumber;
     renderNovelAiControls();
   });
   dom.naiVibeStrengthInput?.addEventListener("input", (e) => {
@@ -5038,14 +4455,15 @@ function bindEvents() {
     e.preventDefault();
     e.stopPropagation();
     if (dom.naiCharsDetails) dom.naiCharsDetails.open = true;
-    stagePinOverlay?.addPin();
+    if (stagePinOverlay.addPin()) dom.naiCharList.querySelector(".nai-char-row:last-child [data-char-prompt]").focus();
   });
 
   dom.naiCharList?.addEventListener("click", (e) => {
     const selBtn = e.target.closest("[data-select-char]");
     if (selBtn) {
-      state.naiOptions.selectedCharIndex = Number(selBtn.dataset.selectChar) || 0;
+      state.naiOptions.selectedCharIndex = Number(selBtn.dataset.selectChar);
       renderNovelAiCharacters(getModelCapabilities(state.model, state.provider));
+      dom.naiCharList.querySelector('[data-select-char][aria-pressed="true"]').focus();
       return;
     }
     const locateBtn = e.target.closest("[data-locate-char]");
@@ -5053,14 +4471,17 @@ function bindEvents() {
       state.naiOptions.selectedCharIndex = Number(locateBtn.dataset.locateChar) || 0;
       state.naiOptions.useCoords = true;
       renderNovelAiCharacters(getModelCapabilities(state.model, state.provider));
-      stagePinOverlay?.open();
+      stagePinOverlay.open(locateBtn);
       return;
     }
     const rmBtn = e.target.closest("[data-remove-char]");
     if (rmBtn) {
       const idx = Number(rmBtn.dataset.removeChar);
       state.naiOptions.characters.splice(idx, 1);
+      if (idx < state.naiOptions.selectedCharIndex) state.naiOptions.selectedCharIndex--;
       renderNovelAiCharacters(getModelCapabilities(state.model, state.provider));
+      const next = dom.naiCharList.children[idx] || dom.naiCharList.lastElementChild;
+      (next?.querySelector("[data-select-char]") || dom.naiAddCharBtn).focus();
     }
   });
   dom.naiCharList?.addEventListener("input", (e) => {
@@ -5118,18 +4539,10 @@ function bindEvents() {
     }
   });
 
-  // Session .zip download triggers
-  dom.downloadSessionBtn?.addEventListener("click", handleDownloadSessionZip);
-  dom.historyDownloadSessionBtn?.addEventListener(
-    "click",
-    handleDownloadSessionZip
-  );
-  dom.settingsDownloadSessionBtn?.addEventListener(
-    "click",
-    handleDownloadSessionZip
-  );
+  dom.historyDownloadSessionBtn.addEventListener("click", handleDownloadSessionZip);
 
   // History panel controls
+  desktopLayout.addEventListener("change", syncArchiveLayout);
   dom.toggleHistoryBtn?.addEventListener("click", toggleHistoryDrawerOrRail);
   dom.closeHistoryBtn?.addEventListener("click", closeHistoryDrawer);
   dom.historyDrawerScrim?.addEventListener("click", closeHistoryDrawer);
@@ -5149,27 +4562,23 @@ function bindEvents() {
     renderHistorySection();
   });
 
-  // Archive Date Marking & Custom Category controls
-  dom.archiveToggleMarking?.addEventListener("change", (e) => {
+  dom.historyRetry.addEventListener("click", () => {
+    dom.historySearchInput.focus();
+    loadArchive();
+  });
+  dom.historyResetFilters.addEventListener("click", () => {
+    state.historyFilter = "all";
+    state.historySearch = "";
+    dom.historySearchInput.value = "";
+    renderHistorySection();
+    dom.historySearchInput.focus();
+  });
+
+  dom.archiveGrouping.addEventListener("change", ({ target }) => {
     updateOrganizationPrefs({
-      dateMarkingEnabled: Boolean(e.target.checked),
+      dateMarkingEnabled: Boolean(target.value),
+      groupingMode: target.value || state.organization.groupingMode,
     });
-    if (dom.enableDateMarkingCheckbox) {
-      dom.enableDateMarkingCheckbox.checked = Boolean(e.target.checked);
-    }
-    setVisible(dom.dateMarkingFields, Boolean(e.target.checked));
-    renderHistorySection();
-  });
-
-  dom.groupByDateBtn?.addEventListener("click", () => {
-    updateOrganizationPrefs({ groupingMode: "date" });
-    if (dom.groupingModeSelect) dom.groupingModeSelect.value = "date";
-    renderHistorySection();
-  });
-
-  dom.groupByCategoryBtn?.addEventListener("click", () => {
-    updateOrganizationPrefs({ groupingMode: "category" });
-    if (dom.groupingModeSelect) dom.groupingModeSelect.value = "category";
     renderHistorySection();
   });
 
@@ -5240,15 +4649,7 @@ function bindEvents() {
     });
   });
 
-  // Two-step Delete All History (History panel & Settings modal)
-  dom.historyClearAllBtn?.addEventListener("click", () =>
-    toggleHistoryConfirmBar(true)
-  );
-  dom.cancelDeleteHistoryBtn?.addEventListener("click", () =>
-    toggleHistoryConfirmBar(false)
-  );
-  dom.confirmDeleteHistoryBtn?.addEventListener("click", executeDeleteAllHistory);
-
+  // Permanent deletion lives in Settings, away from archive navigation.
   dom.settingsDeleteHistoryBtn?.addEventListener("click", () =>
     toggleSettingsDeleteConfirm(true)
   );
@@ -5262,7 +4663,13 @@ function bindEvents() {
 
   // Settings Modal triggers & controls
   dom.openSettingsBtn?.addEventListener("click", () => openSettingsModal());
-  dom.routeStatusPill?.addEventListener("click", () => openSettingsModal());
+  dom.routeStatusPill.addEventListener("click", () => {
+    const route = resolveEffectiveRouting(state.provider);
+    openSettingsModal({
+      initialTab: "endpoints",
+      focusTokenForProvider: route.hasCustomUrl && !route.providerMismatch && !route.hasAuth ? state.provider : "",
+    });
+  });
   dom.closeSettingsBtn?.addEventListener("click", closeSettingsModal);
 
   dom.settingsBackdrop?.addEventListener("click", (e) => {
@@ -5271,55 +4678,17 @@ function bindEvents() {
     }
   });
 
-  dom.settingsModal?.addEventListener("click", (e) => {
-    // Support native <dialog> backdrop click outside dialog box
-    if (
-      e.target === dom.settingsModal &&
-      typeof HTMLDialogElement !== "undefined" &&
-      dom.settingsModal instanceof HTMLDialogElement
-    ) {
-      const rect = dom.settingsModal.getBoundingClientRect();
-      const inside =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
-      if (!inside) {
-        closeSettingsModal();
-      }
-    }
-  });
-
-  dom.settingsModal?.addEventListener("cancel", (e) => {
-    e.preventDefault();
-    closeSettingsModal();
-  });
-
   dom.settingsForm?.addEventListener("change", (e) => {
     if (e.target.name === "routingMode") {
       syncCustomEndpointFieldsVisibility(getSelectedRoutingModeRadio());
     }
     if (e.target.name === "layoutTheme") {
-      setLayoutTheme(getSelectedLayoutThemeRadio());
+      document.documentElement.dataset.layout = getSelectedLayoutThemeRadio();
       window.requestAnimationFrame(applyPreviewZoom);
-    }
-    if (e.target === dom.rememberTokensCheckbox) {
-      // Immediately migrate existing persisted tokens between localStorage & sessionStorage
-      updateRoutingAndTokens({
-        routingPatch: {
-          rememberTokens: Boolean(dom.rememberTokensCheckbox.checked),
-        },
-      });
     }
   });
 
   dom.settingsForm?.addEventListener("submit", handleSaveSettings);
-  dom.saveSettingsBtn?.addEventListener("click", (e) => {
-    // If button is type="button" outside/inside form rather than type="submit"
-    if (dom.saveSettingsBtn.type !== "submit") {
-      handleSaveSettings(e);
-    }
-  });
 
   dom.toggleOpenaiTokenVis?.addEventListener("click", () =>
     toggleTokenInputVisibility(dom.openaiTokenInput, dom.toggleOpenaiTokenVis)
@@ -5439,8 +4808,8 @@ function bindEvents() {
   });
 
   // Date Marking & Custom Category controls inside Settings
-  dom.enableDateMarkingCheckbox?.addEventListener("change", (e) => {
-    setVisible(dom.dateMarkingFields, Boolean(e.target.checked));
+  dom.groupingModeSelect.addEventListener("change", (e) => {
+    setVisible(dom.dateMarkingFields, Boolean(e.target.value));
   });
   dom.settingsAddCategoryBtn?.addEventListener("click", () => {
     handleAddCategoryFromInput(dom.settingsNewCategoryInput, {
@@ -5460,6 +4829,7 @@ function bindEvents() {
     if (!removeBtn) return;
     const cat = removeBtn.dataset.removeCategory;
     removeCustomCategory(cat);
+    populateCategorySelectOptions(dom.settingsActiveCategorySelect, dom.settingsActiveCategorySelect.value);
     renderSettingsCategoryTags();
     renderHistorySection();
     showToast(`Removed category "${cat}" from custom list.`, { tone: "info" });
@@ -5471,6 +4841,7 @@ function bindEvents() {
   );
   // Global keyboard priority stack (Escape & Focus Trap)
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing) return;
     if (e.key === "Tab") {
       const metaModal = document.getElementById("metadata-import-modal");
       const promptDrawer = document.getElementById("prompt-studio-drawer");
@@ -5480,7 +4851,7 @@ function bindEvents() {
         trapModalTabFocus(e, dom.settingsModal);
       } else if (promptStudioCtrl?.isOpen() && promptDrawer) {
         trapModalTabFocus(e, promptDrawer);
-      } else if (window.innerWidth < 1120 && isHistoryDrawerOpen()) {
+      } else if (isHistoryDrawerOpen()) {
         trapModalTabFocus(e, dom.historyPanel);
       }
       return;
@@ -5490,7 +4861,7 @@ function bindEvents() {
       if (dropImportCtrl?.isModalOpen()) {
         return;
       }
-      if (dom.settingsDeleteConfirm && !dom.settingsDeleteConfirm.hidden) {
+      if (dom.settingsDeleteConfirm.getClientRects().length) {
         e.preventDefault();
         toggleSettingsDeleteConfirm(false);
         return;
@@ -5505,26 +4876,27 @@ function bindEvents() {
         promptStudioCtrl.close();
         return;
       }
-      if (stagePinOverlay?.isOpen()) {
+      if (dom.modelInfo.open) {
         e.preventDefault();
-        stagePinOverlay.close();
+        dom.modelInfo.open = false;
+        dom.modelInfo.querySelector("summary").focus();
         return;
       }
-      if (isQuotaPopoverPinned) {
+      if (!dom.headerQuotaPopover.hidden) {
         e.preventDefault();
         isQuotaPopoverPinned = false;
         setVisible(dom.headerQuotaPopover, false);
         dom.headerQuotaPill?.setAttribute("aria-expanded", "false");
         return;
       }
-      if (dom.historyConfirmBar && !dom.historyConfirmBar.hidden) {
-        e.preventDefault();
-        toggleHistoryConfirmBar(false);
-        return;
-      }
       if (isHistoryDrawerOpen()) {
         e.preventDefault();
         closeHistoryDrawer();
+        return;
+      }
+      if (stagePinOverlay?.isOpen()) {
+        e.preventDefault();
+        stagePinOverlay.close();
         return;
       }
       if (dom.previewError && !dom.previewError.hidden) {
@@ -5537,12 +4909,40 @@ function bindEvents() {
 
 // ─── Bootstrap & Backend Hydration ──────────────────────────────────────────
 
+async function loadArchive() {
+  state.archiveStatus = "loading";
+  renderHistorySection();
+  let history;
+  try {
+    history = await fetchHistory();
+    if (!Array.isArray(history?.items)) throw new Error("The studio returned an invalid archive.");
+  } catch (error) {
+    state.archiveStatus = "error";
+    renderHistorySection();
+    showToast(error.message, { tone: "warning" });
+    return;
+  }
+  state.archiveStatus = "ready";
+  // A generation can finish while the initial request or a retry is in flight.
+  if (state.history.length) {
+    const ids = new Set(history.items.map(item => item.id));
+    state.history = state.history.filter(item => !ids.has(item.id)).concat(history.items);
+  } else {
+    state.history = history.items;
+  }
+  if (state.history.length && !state.activeItemId) {
+    const latest = state.history[0];
+    state.activeItemId = latest.id;
+    state.activeBatchId = latest.batchId || null;
+    if (latest.tools.includes("transparent_bg")) state.checkerboard = true;
+  }
+  renderSessionDownloadControls();
+  renderHistorySection();
+  renderPreviewStage();
+}
+
 async function hydrateFromBackend() {
-  const [healthRes, modelsRes, historyRes] = await Promise.allSettled([
-    fetchHealth(),
-    fetchModels(),
-    fetchHistory(),
-  ]);
+  const [healthRes, modelsRes] = await Promise.allSettled([fetchHealth(), fetchModels()]);
 
   if (healthRes.status === "fulfilled" && healthRes.value) {
     state.health = {
@@ -5595,34 +4995,6 @@ async function hydrateFromBackend() {
     }
   }
 
-  if (
-    historyRes.status === "fulfilled" &&
-    Array.isArray(historyRes.value?.items)
-  ) {
-    state.history = historyRes.value.items;
-    state.historyLoaded = true;
-    if (state.history.length > 0 && !state.activeItemId) {
-      const latest = state.history[0];
-      state.activeItemId = latest.id;
-      state.activeBatchId = latest.batchId || null;
-      if (
-        Array.isArray(latest.tools) &&
-        latest.tools.includes("transparent_bg")
-      ) {
-        state.checkerboard = true;
-      }
-    }
-  } else {
-    state.historyLoaded = true;
-    if (historyRes.status === "rejected") {
-      showToast(
-        historyRes.reason?.message ||
-          "Could not load persisted history from the studio server.",
-        { tone: "warning" }
-      );
-    }
-  }
-
   // If an active saved endpoint is pinned, align initial provider to its protocolFamily;
   // otherwise honor branchBindings for the initial provider
   if (state.routing.savedEndpointId) {
@@ -5646,9 +5018,6 @@ async function hydrateFromBackend() {
   settingsConnectionsCtrl?.renderAll();
   promptStudioCtrl?.syncFromState();
   renderRouteStatusPill();
-  renderSessionDownloadControls();
-  renderHistorySection();
-  renderPreviewStage();
   renderServerStatsSection();
   renderQuotaCards();
   renderHeaderQuotaAndAnlas();
@@ -5658,6 +5027,20 @@ let settingsConnectionsCtrl = null;
 let stagePinOverlay = null;
 let dropImportCtrl = null;
 let promptStudioCtrl = null;
+
+function isOtherModalOpen() {
+  return isSettingsModalOpen() || promptStudioCtrl.isOpen() || isHistoryDrawerOpen();
+}
+
+function revealCharacters() {
+  if (state.provider !== "novelai" || !state.naiOptions.characters.length) return;
+  if (state.naiOptions.activeSubtab !== "all" && state.naiOptions.activeSubtab !== "chars") {
+    state.naiOptions.activeSubtab = "chars";
+    renderNovelAiControls();
+  }
+  dom.naiCharsDetails.open = true;
+  setHudCollapsed(false);
+}
 
 function initStudioApp() {
   cacheDom();
@@ -5676,6 +5059,7 @@ function initStudioApp() {
     onChange: () => {
       renderNovelAiCharacters(getModelCapabilities(state.model, state.provider));
     },
+    onVisibilityChange: applyPreviewZoom,
     onNotify: (msg, opts) => showToast(msg, opts),
   });
 
@@ -5697,16 +5081,9 @@ function initStudioApp() {
     selectProvider,
     selectModel,
     renderAllCapabilityControls,
-    updatePromptCharCount,
+    setComposerPrompt,
     openLlmSettings: () => openSettingsModal({ initialTab: "llm" }),
-    onCharactersApplied: () => {
-      if (dom.naiCharsDetails) {
-        dom.naiCharsDetails.open = true;
-      }
-      stagePinOverlay?.render();
-      stagePinOverlay?.syncFrameBounds();
-    },
-    showToast,
+    onCharactersApplied: revealCharacters,
   });
   promptStudioCtrl.init();
 
@@ -5717,43 +5094,30 @@ function initStudioApp() {
     selectProvider,
     selectModel,
     renderAllCapabilityControls,
-    updatePromptCharCount,
-    onCharactersImported: () => {
-      if (dom.naiCharsDetails) {
-        dom.naiCharsDetails.open = true;
-      }
-      stagePinOverlay?.render();
-      stagePinOverlay?.syncFrameBounds();
-      promptStudioCtrl?.syncFromState();
-    },
+    setComposerPrompt,
+    onCharactersImported: revealCharacters,
     showToast,
-    isOtherModalOpen: () => isSettingsModalOpen(),
+    isOtherModalOpen,
   });
   dropImportCtrl.init();
 
   // Ensure transient overlays & confirm bars start cleanly hidden
   setVisible(dom.previewLoading, false);
   setVisible(dom.previewError, false);
-  setVisible(dom.historyConfirmBar, false);
   setVisible(dom.settingsDeleteConfirm, false);
   setVisible(dom.headerQuotaPopover, false);
   setVisible(dom.naiDirectorOptionsBar, false);
 
-  if (dom.toggleHistoryBtn) {
-    dom.toggleHistoryBtn.setAttribute(
-      "aria-expanded",
-      window.innerWidth < 1120 ? "false" : "true"
-    );
-  }
+  syncArchiveLayout();
 
   renderAllCapabilityControls();
   renderSavedEndpointsUI();
   updatePromptCharCount();
   renderSessionDownloadControls();
-  renderHistorySection();
   renderPreviewStage();
   bindEvents();
 
+  loadArchive();
   hydrateFromBackend();
 }
 

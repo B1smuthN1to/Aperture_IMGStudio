@@ -57,3 +57,32 @@
 - **CSS Hygiene (`scan_duplicate_selectors.py`)**: **0 duplicate selector blocks** across `tokens.css`, `layout.css`, and `components.css`.
 - **Live Browser E2E & Visual QA (Headless WebKit)**:
   - Verified empty-state CTA jumping directly to Settings → `LLM Composer` tab, saving a live connection, real-time drawer sync, composing a multi-character NovelAI V5 prompt with auto-fixes (`thick_lineart`, `artist: mx2j`, `witch_hat`), `Apply All to Studio`, `Undo Apply` rollback, offline `Lint Current`, Tag Wiki search + toggle insert into Base Prompt and `Character C1` (`[data-char-prompt="0"]`), `Pitfalls & V5` renames view, `Escape` dismissal, zero horizontal overflow across all 3 desktop themes (`adaptive-dock`, `split-workbench`, `canvas-hud`) and mobile (`390×844`), and **0 console errors**.
+
+---
+
+## Post-Step-5 UI/UX Audit & Polish Pass
+
+**Date:** 2026-12-27  
+**Modified Files:** `public/index.html`, `public/styles/layout.css`, `public/styles/components.css`, `public/js/app.js`, `public/js/settings-connections.js`, `public/js/prompt-studio.js`, `public/js/stage-pin-overlay.js`, `public/js/drop-import.js`, `public/js/state.js`, `README.md`
+
+### Key Changes
+- **Redundancy & Feedback Consolidation**:
+  - Routed Settings status messages into `#settings-status-msg` (with `warning` tone + tab-switch reset) and Prompt Composer apply/lint/undo status into `#composer-status-msg`, preventing floating toasts from blocking **Apply All** or stacking across drawers/modals (`region.replaceChildren(toast)`, `.toast-region` z-index lowered to `50`).
+  - Removed the redundant in-frame pin aspect/mode badge and simplified Tag Wiki insertion feedback to stateful `aria-pressed` toggles.
+- **Stage & Spatial Pins Ergonomics**:
+  - Hidden `.controls-dock` during Spatial Pins mode in `adaptive-dock` and `canvas-hud` (retaining the inspector in `split-workbench`), expanding the pin canvas to full stage height (`558px` on `1440×900`) with exact image-aligned bounds, full `[0, 1]` coordinate clamping, temporary Fit zoom with restoration on exit, and 36px touch targets.
+  - Switched `canvas-hud` clearance measurement to `ResizeObserver` on `.controls-dock` so preview image, batch filmstrip, and metadata pills always clear the floating dock.
+- **Keyboard, Focus & Form Polish**:
+  - Pressing `Enter` in `#llm-model-manual-input` pins the manual model ID; editing LLM endpoint/auth settings clears stale polled model lists immediately.
+  - Preserved focus across batch-strip switches, restored trigger focus across nested dialogs (`Settings` → `Prompt Studio` → Studio) and Spatial Pins, and aligned `Steps` and `Guidance (CFG)` sliders in `.nai-sliders-row` on a shared baseline.
+  - Moved `#history-retry` inside `#history-empty` (kept visible while `state.archiveStatus === "error"`) so **Retry loading archive** centers inside the empty-state card and remains reachable if new images arrive during an archive outage.
+  - Split `#header-quota-tier` from `#header-quota-label` to prevent crowding on narrow viewports (`≤410px`).
+
+### Verification & Remaining Limits
+- **Automated Checks**: `bun test` (**34 pass, 0 fail**, 543 assertions); `scan_duplicate_selectors.py` (**0 duplicate selector blocks**).
+- **Live Browser QA (Headless Chromium 159 / Playwright)**:
+  - Verified all interactive workflows (`interactions.mjs`, `connections.mjs`), desktop layout themes (`layouts.mjs`), and 11 responsive viewports (`320`–`1440px`, `matrix.mjs`) with **0 overflow issues** and **0 console/page errors**.
+- **Remaining Limits**:
+  - Live paid upstream generation calls (Gemini, OpenAI, NovelAI) and real-device touch/Safari rendering were not executed in this pass (headless Chromium against local mock fixtures was used).
+  - Real-time canvas visual alignment for non-standard uploaded reference ratios beyond the tested portrait/square fixtures relies on `getBoundingClientRect()` matching `#preview-image`.
+  - Changes from this UI/UX pass remain uncommitted in the working tree unless/until committed.

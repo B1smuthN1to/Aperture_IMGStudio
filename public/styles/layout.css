@@ -3,16 +3,6 @@
    Desktop (>= 1120px) · Tablet (< 1120px) · Mobile (< 680px down to 320px)
    ========================================================================== */
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-[hidden] {
-  display: none !important;
-}
-
 html {
   height: 100%;
   max-width: 100%;
@@ -35,6 +25,10 @@ body {
   font-size: var(--text-base, 0.875rem);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+html:has([aria-modal="true"]:not([hidden], .history-panel), .history-panel.is-open) {
+  overflow: hidden;
 }
 
 /* Accessibility visually hidden label helper */
@@ -95,16 +89,9 @@ body {
 .model-picker-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-}
-
-@media (max-width: 1580px) {
-  .tier-badge {
-    display: none;
-  }
 }
 
 .header-actions-cluster {
@@ -128,25 +115,6 @@ body {
   transition: grid-template-columns var(--transition-base, 220ms cubic-bezier(0.16, 1, 0.3, 1));
 }
 
-/* Desktop Rail Collapse States */
-.studio-body:has(#history-panel.is-collapsed),
-.studio-body:has(#history-panel[data-collapsed="true"]),
-.studio-body:has(#history-panel[hidden]),
-.studio-body.is-history-collapsed {
-  grid-template-columns: minmax(0, 1fr) 0px;
-}
-
-.studio-body:has(#history-panel.is-collapsed) #history-panel,
-.studio-body:has(#history-panel[data-collapsed="true"]) #history-panel,
-.studio-body.is-history-collapsed #history-panel {
-  width: 0;
-  min-width: 0;
-  opacity: 0;
-  overflow: hidden;
-  border-left-width: 0;
-  pointer-events: none;
-}
-
 /* --------------------------------------------------------------------------
    2. CENTER STUDIO WORKSPACE (PREVIEW STAGE + CONTROLS DOCK)
    -------------------------------------------------------------------------- */
@@ -167,8 +135,8 @@ body {
   flex-direction: column;
   flex: 1 1 0%;
   min-width: 0;
-  min-height: 230px;
-  overflow: hidden;
+  min-height: 0;
+  overflow-y: auto;
   background-color: var(--bg-canvas, #080a0d);
 }
 
@@ -203,7 +171,7 @@ body {
   justify-content: center;
   flex: 1 1 0%;
   min-width: 0;
-  min-height: 120px;
+  min-height: 154px;
   overflow: hidden;
   background:
     radial-gradient(circle at 50% 45%, rgba(28, 35, 46, 0.34) 0%, rgba(8, 10, 13, 0.96) 78%),
@@ -263,6 +231,7 @@ body {
   flex: 0 0 auto;
   min-width: 0;
   max-height: min(49dvh, 450px);
+  overscroll-behavior: contain;
   overflow-y: auto;
   overflow-x: hidden;
   background-color: var(--bg-panel, #12161c);
@@ -300,10 +269,18 @@ body {
   min-width: 0;
 }
 
-.ref-upload-section {
+.generation-parameters {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
+  container-type: inline-size;
+}
+
+.ref-upload-section {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   min-width: 0;
 }
 
@@ -315,12 +292,11 @@ body {
   min-width: 0;
 }
 
-/* 5 Parameter Control Cards Matrix */
+/* Output dimensions and count stay together; model-specific options use the next row. */
 .param-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 8px;
-  min-width: 0;
 }
 
 .control-card {
@@ -328,23 +304,42 @@ body {
 }
 
 .control-card--ratios {
-  grid-column: span 6;
-}
-
-.control-card--resolution {
-  grid-column: span 6;
-}
-
-.control-card--thinking {
   grid-column: span 4;
 }
 
-.control-card--tools {
+.control-card--resolution,
+.control-card--thinking {
   grid-column: span 5;
 }
 
 .control-card--count {
-  grid-column: span 3;
+  grid-row: 1;
+  grid-column: 10 / -1;
+}
+
+.control-card--tools {
+  grid-column: span 7;
+}
+
+.control-card--thinking[hidden] + .control-card--tools {
+  grid-column: 1 / -1;
+}
+
+@container (width < 690px) {
+  .param-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .param-grid > .control-card {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .param-grid > .control-card--count {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -390,8 +385,9 @@ body {
   flex: 1 1 0%;
   min-width: 0;
   min-height: 0;
-  padding: 10px 12px 16px;
+  padding: 10px 12px max(16px, env(safe-area-inset-bottom));
   overflow-y: auto;
+  overscroll-behavior: contain;
   overflow-x: hidden;
 }
 
@@ -439,6 +435,7 @@ body {
   min-width: 0;
   padding: 16px 20px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   overflow-x: hidden;
 }
 
@@ -452,14 +449,17 @@ body {
   width: min(380px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   pointer-events: none;
-  z-index: 1000;
+  z-index: 50;
 }
 
 /* --------------------------------------------------------------------------
    5. TABLET & COMPACT LAPTOP BREAKPOINT (< 1120px)
    History becomes slide-over drawer; workspace scrolls naturally without traps
    -------------------------------------------------------------------------- */
-@media (max-width: 1119px) {
+@media (width < 1120px) {
+  html {
+    scroll-padding-top: 114px;
+  }
   .app-shell {
     display: flex;
     flex-direction: column;
@@ -509,32 +509,26 @@ body {
 
   .preview-stage {
     flex: 0 0 auto;
-    min-height: clamp(290px, 46dvh, 470px);
+    overflow: visible;
     border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.07));
   }
 
   .preview-canvas-area {
-    min-height: clamp(220px, 38dvh, 390px);
+    flex: none;
+    height: clamp(250px, 42dvh, 440px);
+  }
+
+  .preview-canvas-area:has(.preview-empty:not([hidden])):not(.is-pin-mode) {
+    height: clamp(164px, 23dvh, 230px);
+  }
+
+  .preview-canvas-area.is-pin-mode {
+    height: clamp(320px, 62dvh, 610px);
   }
 
   .controls-dock {
     max-height: none;
     overflow: visible;
-  }
-
-  .param-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .control-card--ratios {
-    grid-column: 1 / -1;
-  }
-
-  .control-card--resolution,
-  .control-card--thinking,
-  .control-card--tools,
-  .control-card--count {
-    grid-column: span 1;
   }
 
   /* Slide-over History Drawer */
@@ -569,6 +563,10 @@ body {
     display: inline-flex;
   }
 
+  .history-header {
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+
   .history-drawer-scrim {
     display: block;
     position: fixed;
@@ -597,39 +595,36 @@ body {
     gap: 6px;
   }
 
-  .brand-sub {
-    display: none;
+  html {
+    scroll-padding-top: 154px;
   }
 
   .header-actions-cluster {
     gap: 5px;
-    flex-wrap: nowrap;
   }
 
-  .header-btn-label {
+  .archive-toggle-label {
     display: none;
   }
 
   .header-model-cluster {
     flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .provider-tabs {
-    flex: 0 0 auto;
+    border-top: 0;
+    padding-top: 0;
   }
 
   .model-picker-wrap {
-    flex: 1 1 170px;
+    flex: 1 1 200px;
+  }
+
+  .tool-btn-text {
+    display: none;
   }
 
   .stage-toolbar {
     padding: 6px 10px;
     gap: 6px;
-  }
-
-  .tool-btn-text {
-    display: none;
   }
 
   .preview-viewport {
@@ -644,18 +639,6 @@ body {
   .prompt-deck {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-  }
-
-  .param-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .control-card--ratios,
-  .control-card--resolution,
-  .control-card--thinking,
-  .control-card--tools,
-  .control-card--count {
-    grid-column: 1 / -1;
   }
 
   .settings-modal {
@@ -677,9 +660,41 @@ body {
   }
 }
 
-@media (max-width: 400px) {
-  .tier-badge {
-    display: none;
+@media (max-width: 540px) {
+  .header-actions-cluster {
+    flex: 1 1 0;
+  }
+
+  .header-quota-wrap {
+    margin-right: auto;
+  }
+
+  .provider-tabs {
+    width: 100%;
+  }
+
+  .provider-tab {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}
+
+@media (max-height: 540px) {
+  .studio-header {
+    position: static;
+  }
+
+  html {
+    scroll-padding-top: 0;
+  }
+
+  .history-panel {
+    overflow-y: auto;
+  }
+
+  .history-body {
+    flex: 0 0 auto;
+    overflow: visible;
   }
 }
 
@@ -690,6 +705,14 @@ body {
    - canvas-hud: Full-Bleed Darkroom Canvas (~85% viewport) + Floating Glass Composer & Blades
    -------------------------------------------------------------------------- */
 @media (min-width: 1120px) {
+  .studio-body:has(.history-panel.is-collapsed) {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+
+  .history-panel.is-collapsed {
+    visibility: hidden;
+  }
+
   /* THEME 2: Three-Column Precision Workbench */
   html[data-layout="split-workbench"] .studio-workspace {
     display: grid;
@@ -720,15 +743,6 @@ body {
     padding: 0 14px;
   }
 
-  html[data-layout="split-workbench"] .param-grid > .control-card,
-  html[data-layout="split-workbench"] .nai-advanced-grid > .nai-tool-card {
-    grid-column: 1 / -1;
-  }
-
-  html[data-layout="split-workbench"] .nai-seed-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   /* THEME 3: Canvas-First Floating HUD & Tool Blades */
   html[data-layout="canvas-hud"] .studio-workspace {
     position: relative;
@@ -737,12 +751,7 @@ body {
 
   html[data-layout="canvas-hud"] .preview-stage {
     position: absolute;
-    inset: 0;
-    height: 100%;
-  }
-
-  html[data-layout="canvas-hud"] .preview-canvas-area {
-    padding-bottom: 118px;
+    inset: 0 0 var(--hud-clearance, 132px);
   }
 
   html[data-layout="canvas-hud"] .controls-dock {
@@ -760,16 +769,16 @@ body {
     z-index: 25;
   }
 
-  html[data-layout="canvas-hud"] .controls-dock.is-hud-collapsed .ref-upload-section,
-  html[data-layout="canvas-hud"] .controls-dock.is-hud-collapsed .param-grid,
-  html[data-layout="canvas-hud"] .controls-dock.is-hud-collapsed .nai-advanced-grid,
-  html[data-layout="canvas-hud"] .controls-dock.is-hud-collapsed .nai-subtabs-bar {
-    display: none !important;
+  html[data-layout="canvas-hud"] .controls-dock.is-hud-collapsed .generation-parameters {
+    display: none;
   }
 
-  html.is-pin-overlay-open[data-layout="canvas-hud"] .controls-dock {
-    opacity: 0.12;
-    pointer-events: none;
-    transition: opacity 150ms ease;
+  /* Keep the side inspector available, but reclaim vertical space for pins. */
+  html.is-pin-overlay-open:not([data-layout="split-workbench"]) .controls-dock {
+    display: none;
+  }
+
+  html.is-pin-overlay-open[data-layout="canvas-hud"] .preview-stage {
+    bottom: 0;
   }
 }

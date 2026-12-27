@@ -5,7 +5,7 @@
  * can be placed and dragged directly on the generation area.
  */
 
-function clampCoord(val, min = 0.02, max = 0.98) {
+function clampCoord(val, min = 0, max = 1) {
   const n = Number(val);
   if (!Number.isFinite(n)) return 0.5;
   return Math.max(min, Math.min(max, Math.round(n * 100) / 100));
@@ -33,13 +33,14 @@ export function createStagePinOverlay({
   getMaxChars,
   getActiveAspectRatio,
   onChange,
+  onVisibilityChange,
   onNotify,
 }) {
-  let dragState = null; // { idx, pointerId, moved }
-  let resizeObserver = null;
+  let dragState = null;
+  let returnFocus = null;
 
   function isOpen() {
-    return Boolean(state.naiOptions.pinOverlayActive);
+    return !dom.stagePinOverlay.hidden;
   }
 
   function syncFrameBounds() {
@@ -52,35 +53,20 @@ export function createStagePinOverlay({
 
     // Reserve clearance at top for the floating pin HUD strip
     const hudHeight = dom.stagePinHud ? dom.stagePinHud.offsetHeight || 40 : 40;
-    const padTop = hudHeight + 14;
+    const padTop = hudHeight + 30;
+    area.style.setProperty("--pin-hud-height", `${padTop}px`);
     const padBottom = 16;
     const padX = 16;
 
-    // If an image is visible inside the preview viewport, align the coordinate frame
-    // directly over the rendered image surface (clamped cleanly within the canvas area).
+    // Pin mode always fits the entire image, even when the preview was zoomed.
     const img = dom.previewImage;
-    const viewport = dom.previewViewport;
-    if (
-      img &&
-      viewport &&
-      !viewport.hidden &&
-      img.naturalWidth > 0 &&
-      img.naturalHeight > 0
-    ) {
-      const imgRect = img.getBoundingClientRect();
-      if (imgRect.width >= 48 && imgRect.height >= 48) {
-        const left = Math.max(8, imgRect.left - areaRect.left);
-        const top = Math.max(padTop - 4, imgRect.top - areaRect.top);
-        const right = Math.min(areaRect.width - 8, imgRect.right - areaRect.left);
-        const bottom = Math.min(areaRect.height - 8, imgRect.bottom - areaRect.top);
-        const w = Math.max(64, right - left);
-        const h = Math.max(64, bottom - top);
-        frame.style.left = `${Math.round(left)}px`;
-        frame.style.top = `${Math.round(top)}px`;
-        frame.style.width = `${Math.round(w)}px`;
-        frame.style.height = `${Math.round(h)}px`;
-        return;
-      }
+    if (!dom.previewViewport.hidden && img.naturalWidth && img.naturalHeight) {
+      const rect = img.getBoundingClientRect();
+      frame.style.left = `${rect.left - areaRect.left}px`;
+      frame.style.top = `${rect.top - areaRect.top}px`;
+      frame.style.width = `${rect.width}px`;
+      frame.style.height = `${rect.height}px`;
+      return;
     }
 
     // Otherwise fit a centered composition frame matching the active generation aspect ratio.
@@ -106,41 +92,18 @@ export function createStagePinOverlay({
   function updateReadout(charObj, idx) {
     if (!dom.stagePinCoordsReadout) return;
     if (!charObj) {
-      dom.stagePinCoordsReadout.textContent = "Click canvas to place C1";
+      dom.stagePinCoordsReadout.textContent = "Tap the frame or add a pin";
       return;
     }
     const x = clampCoord(charObj.x);
     const y = clampCoord(charObj.y);
-    dom.stagePinCoordsReadout.textContent = `C${idx + 1} · x=${x.toFixed(2)}, y=${y.toFixed(2)}`;
+    dom.stagePinCoordsReadout.textContent = state.naiOptions.useCoords
+      ? `C${idx + 1} · x=${x.toFixed(2)}, y=${y.toFixed(2)}`
+      : `C${idx + 1} · AI's choice`;
   }
 
   function render() {
-    const open = isOpen() && state.provider === "novelai";
-    if (!open && state.naiOptions.pinOverlayActive && state.provider !== "novelai") {
-      state.naiOptions.pinOverlayActive = false;
-    }
-
-    document.documentElement.classList.toggle("is-pin-overlay-open", open);
-    if (dom.previewCanvasArea) {
-      dom.previewCanvasArea.classList.toggle("is-pin-mode", open);
-    }
-    if (dom.stagePinOverlay) {
-      dom.stagePinOverlay.hidden = !open;
-      dom.stagePinOverlay.setAttribute("aria-hidden", String(!open));
-    }
-    if (dom.stagePinToggleBtn) {
-      dom.stagePinToggleBtn.classList.toggle("is-active", open);
-      dom.stagePinToggleBtn.setAttribute("aria-pressed", String(open));
-    }
-    if (dom.naiToggleCanvasPinsBtn) {
-      dom.naiToggleCanvasPinsBtn.classList.toggle("is-active", open);
-      dom.naiToggleCanvasPinsBtn.setAttribute("aria-pressed", String(open));
-      dom.naiToggleCanvasPinsBtn.textContent = open
-        ? "Hide Canvas Pins"
-        : "Place Pins on Canvas";
-    }
-
-    if (!open) return;
+    if (!isOpen()) return;
 
     const chars = state.naiOptions.characters || [];
     const selectedIdx = Math.max(
@@ -154,7 +117,7 @@ export function createStagePinOverlay({
     // HUD quick-select pin pills
     if (dom.stagePinPills) {
       if (chars.length === 0) {
-        dom.stagePinPills.innerHTML = `<span class="stage-pin-empty-hint">No pins yet — click frame or + Pin</span>`;
+        dom.stagePinPills.replaceChildren();
       } else {
         dom.stagePinPills.innerHTML = chars
           .map((c, idx) => {
@@ -163,7 +126,7 @@ export function createStagePinOverlay({
             const title = snippet ? `C${idx + 1}: ${snippet}` : `Select C${idx + 1}`;
             return `<button type="button" class="stage-pin-pill${
               sel ? " is-selected" : ""
-            }" data-stage-select-pin="${idx}" title="${escapeAttr(title)}">C${idx + 1}</button>`;
+            }" aria-pressed="${sel}" data-stage-select-pin="${idx}" title="${escapeAttr(title)}">C${idx + 1}</button>`;
           })
           .join("");
       }
@@ -173,8 +136,6 @@ export function createStagePinOverlay({
 
     // Frame pins
     if (dom.stagePinFrame) {
-      const ratioLabel = getActiveAspectRatio() || "2:3";
-      const coordsMode = state.naiOptions.useCoords ? "Custom Coords ON" : "AI's Choice";
       const pinsHtml = chars
         .map((c, idx) => {
           const x = clampCoord(c.x);
@@ -192,17 +153,12 @@ export function createStagePinOverlay({
             x * 100
           ).toFixed(2)}%;top:${(y * 100).toFixed(2)}%" aria-label="${escapeAttr(
             aria
-          )}" title="${escapeAttr(aria)}"><span class="stage-pin-label">${label}</span><span class="stage-pin-coords">${x.toFixed(
-            2
-          )},${y.toFixed(2)}</span></button>`;
+          )}" title="${escapeAttr(aria)}">${label}</button>`;
         })
         .join("");
 
       dom.stagePinFrame.innerHTML = `
         <div class="stage-pin-grid-lines" aria-hidden="true"></div>
-        <span class="stage-pin-aspect-badge mono-readout">${escapeAttr(
-          ratioLabel
-        )} · ${escapeAttr(coordsMode)}</span>
         ${pinsHtml}
       `;
     }
@@ -210,13 +166,40 @@ export function createStagePinOverlay({
     requestAnimationFrame(syncFrameBounds);
   }
 
-  function setOpen(nextOpen) {
+  function focusSelectedPin() {
+    const pin = dom.stagePinFrame.querySelector(".is-selected");
+    (pin || dom.stagePinAddBtn).focus({ preventScroll: true });
+  }
+
+  function setOpen(nextOpen, trigger = dom.naiToggleCanvasPinsBtn) {
     const target = Boolean(nextOpen) && state.provider === "novelai";
-    state.naiOptions.pinOverlayActive = target;
-    if (target && dom.naiCharsDetails && !dom.naiCharsDetails.open) {
-      dom.naiCharsDetails.open = true;
+    if (!target && !isOpen()) return;
+    if (target !== isOpen()) {
+      dom.stagePinOverlay.hidden = !target;
+      document.documentElement.classList.toggle("is-pin-overlay-open", target);
+      dom.previewCanvasArea.classList.toggle("is-pin-mode", target);
+      for (const button of [dom.stagePinToggleBtn, dom.naiToggleCanvasPinsBtn]) {
+        button.classList.toggle("is-active", target);
+        button.setAttribute("aria-pressed", String(target));
+      }
+      dom.naiToggleCanvasPinsBtn.textContent = target ? "Hide pins" : "Place pins";
+      render();
+      onVisibilityChange();
     }
-    render();
+    if (target) {
+      returnFocus = trigger;
+      dom.naiCharsDetails.open = true;
+      dom.previewCanvasArea.scrollIntoView({ block: "center" });
+      focusSelectedPin();
+    } else {
+      dragState = null;
+      if (state.provider === "novelai") {
+        const index = returnFocus.dataset.locateChar;
+        const origin = index === undefined ? returnFocus : dom.naiCharList.querySelector(`[data-locate-char="${index}"]`);
+        (origin?.getClientRects().length ? origin : dom.stagePinToggleBtn).focus();
+      }
+      returnFocus = null;
+    }
   }
 
   function addPin(x = null, y = null) {
@@ -238,8 +221,7 @@ export function createStagePinOverlay({
     });
     state.naiOptions.selectedCharIndex = state.naiOptions.characters.length - 1;
     state.naiOptions.useCoords = true;
-    onChange?.();
-    render();
+    onChange();
     return true;
   }
 
@@ -256,15 +238,15 @@ export function createStagePinOverlay({
 
   function bindEvents() {
     dom.stagePinToggleBtn?.addEventListener("click", () => {
-      setOpen(!isOpen());
+      setOpen(!isOpen(), dom.stagePinToggleBtn);
     });
 
     dom.stagePinDoneBtn?.addEventListener("click", () => {
       setOpen(false);
     });
 
-    dom.stagePinAddBtn?.addEventListener("click", () => {
-      addPin();
+    dom.stagePinAddBtn.addEventListener("click", () => {
+      if (addPin()) focusSelectedPin();
     });
 
     dom.stagePinPills?.addEventListener("click", (e) => {
@@ -273,8 +255,8 @@ export function createStagePinOverlay({
       const idx = Number(btn.dataset.stageSelectPin);
       if (!Number.isInteger(idx) || !state.naiOptions.characters[idx]) return;
       state.naiOptions.selectedCharIndex = idx;
-      onChange?.();
-      render();
+      onChange();
+      focusSelectedPin();
     });
 
     // Pointer-based drag & click placement directly on `#stage-pin-frame`
@@ -287,7 +269,7 @@ export function createStagePinOverlay({
         e.preventDefault();
         state.naiOptions.selectedCharIndex = idx;
         state.naiOptions.useCoords = true;
-        dragState = { idx, pointerId: e.pointerId, moved: false };
+        dragState = { idx, pointerId: e.pointerId };
         try {
           dom.stagePinFrame.setPointerCapture(e.pointerId);
         } catch {
@@ -302,7 +284,7 @@ export function createStagePinOverlay({
       e.preventDefault();
       const { x, y } = clientPointToNormalized(e.clientX, e.clientY);
       if (state.naiOptions.characters.length === 0) {
-        addPin(x, y);
+        if (addPin(x, y)) focusSelectedPin();
         return;
       }
       const idx = Math.max(
@@ -315,14 +297,13 @@ export function createStagePinOverlay({
       state.naiOptions.characters[idx].x = x;
       state.naiOptions.characters[idx].y = y;
       state.naiOptions.useCoords = true;
-      dragState = { idx, pointerId: e.pointerId, moved: true };
+      dragState = { idx, pointerId: e.pointerId };
       try {
         dom.stagePinFrame.setPointerCapture(e.pointerId);
       } catch {
         // Non-fatal
       }
-      onChange?.();
-      render();
+      onChange();
     });
 
     dom.stagePinFrame?.addEventListener("pointermove", (e) => {
@@ -333,7 +314,6 @@ export function createStagePinOverlay({
       const { x, y } = clientPointToNormalized(e.clientX, e.clientY);
       charObj.x = x;
       charObj.y = y;
-      dragState.moved = true;
 
       // Fast DOM position update without rebuilding innerHTML mid-drag
       const pinEl = dom.stagePinFrame.querySelector(
@@ -342,8 +322,6 @@ export function createStagePinOverlay({
       if (pinEl) {
         pinEl.style.left = `${(x * 100).toFixed(2)}%`;
         pinEl.style.top = `${(y * 100).toFixed(2)}%`;
-        const coordEl = pinEl.querySelector(".stage-pin-coords");
-        if (coordEl) coordEl.textContent = `${x.toFixed(2)},${y.toFixed(2)}`;
       }
       updateReadout(charObj, dragState.idx);
     });
@@ -359,8 +337,8 @@ export function createStagePinOverlay({
         // Non-fatal
       }
       dragState = null;
-      onChange?.();
-      render();
+      onChange();
+      focusSelectedPin();
     };
 
     dom.stagePinFrame?.addEventListener("pointerup", finishDrag);
@@ -386,29 +364,21 @@ export function createStagePinOverlay({
       e.preventDefault();
       state.naiOptions.selectedCharIndex = idx;
       state.naiOptions.useCoords = true;
-      onChange?.();
-      render();
-      dom.stagePinFrame
-        ?.querySelector(`[data-stage-pin-idx="${idx}"]`)
-        ?.focus();
+      onChange();
+      focusSelectedPin();
     });
 
     // Keep frame aligned when stage resizes or preview image loads
-    if (typeof ResizeObserver !== "undefined" && dom.previewCanvasArea) {
-      resizeObserver = new ResizeObserver(() => {
-        if (isOpen()) syncFrameBounds();
-      });
-      resizeObserver.observe(dom.previewCanvasArea);
-    }
-    window.addEventListener("resize", () => {
-      if (isOpen()) syncFrameBounds();
-    });
+    const resizeObserver = new ResizeObserver(syncFrameBounds);
+    resizeObserver.observe(dom.previewCanvasArea);
+    resizeObserver.observe(dom.previewImage);
+    resizeObserver.observe(dom.stagePinHud);
   }
 
   bindEvents();
 
   return {
-    open: () => setOpen(true),
+    open: (trigger) => setOpen(true, trigger),
     close: () => setOpen(false),
     toggle: () => setOpen(!isOpen()),
     isOpen,

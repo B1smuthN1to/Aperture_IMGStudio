@@ -26,6 +26,8 @@ import {
   lintPromptApi,
 } from "./api.js";
 
+const WIKI_PAGE_SIZE = 32;
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -57,7 +59,7 @@ function parseTagSet(text) {
 
 function toggleTagInCommaString(currentText, rawTag) {
   const tag = String(rawTag || "").trim();
-  if (!tag) return { nextText: currentText, action: "noop" };
+  if (!tag) return currentText;
 
   const parts = String(currentText || "")
     .split(",")
@@ -66,12 +68,9 @@ function toggleTagInCommaString(currentText, rawTag) {
   const lowerTarget = tag.toLowerCase();
   const existingIdx = parts.findIndex((p) => p.toLowerCase() === lowerTarget);
 
-  if (existingIdx >= 0) {
-    parts.splice(existingIdx, 1);
-    return { nextText: parts.join(", "), action: "removed" };
-  }
-  parts.push(tag);
-  return { nextText: parts.join(", "), action: "added" };
+  if (existingIdx >= 0) parts.splice(existingIdx, 1);
+  else parts.push(tag);
+  return parts.join(", ");
 }
 
 function appendCommaText(existing, addition) {
@@ -89,25 +88,27 @@ export function createPromptStudioController({
   selectProvider,
   selectModel,
   renderAllCapabilityControls,
-  updatePromptCharCount,
+  setComposerPrompt,
   openLlmSettings,
   onCharactersApplied,
-  showToast,
 }) {
   let isOpenState = false;
   let activeTab = "composer"; // "composer" | "wiki"
   let composerMode = "compile"; // "compile" | "refine" | "diagnose"
   let targetPinnedByUser = false;
   let autoDetectSkills = true;
-  let selectedSkills = new Set();
+  const selectedSkills = new Set();
   let skillsMeta = null;
-  let isBusy = false;
+  let loadingSkills = false;
+  let lastActiveLlmId = "";
+  let operation = "";
   let lastComposeResponse = null;
   let undoSnapshot = null;
 
   // Tag Wiki state
   let wikiQuery = "";
-  let wikiCategory = "";
+  let wikiMatches = null;
+  let wikiStart = 0;
   let wikiShowPitfalls = false;
   let wikiTarget = "base"; // "base" | "uc" | "char:0" | ...
   let lastTriggerEl = null;
@@ -129,10 +130,12 @@ export function createPromptStudioController({
     // Composer DOM
     els.kbRibbon = document.getElementById("composer-kb-ribbon");
     els.llmSelect = document.getElementById("composer-llm-select");
-    els.llmBadge = document.getElementById("composer-llm-badge");
+    els.connection = document.getElementById("composer-connection");
     els.configLlmBtn = document.getElementById("composer-config-llm-btn");
     els.noLlmBanner = document.getElementById("composer-no-llm-banner");
-    els.noLlmSetupBtn = document.getElementById("composer-setup-llm-btn");
+    els.options = document.getElementById("composer-options");
+    els.optionsSummary = document.getElementById("composer-options-summary");
+    els.lintGuidance = document.getElementById("composer-lint-guidance");
     els.modeBar = document.getElementById("composer-mode-bar");
     els.targetSelect = document.getElementById("composer-target-select");
     els.depthSelect = document.getElementById("composer-depth-select");
@@ -144,6 +147,7 @@ export function createPromptStudioController({
     els.lintBtn = document.getElementById("composer-lint-btn");
     els.statusMsg = document.getElementById("composer-status-msg");
     els.resultPanel = document.getElementById("composer-result-panel");
+    els.resultTitle = document.getElementById("composer-result-title");
     els.resultMeta = document.getElementById("composer-result-meta");
     els.resultNotes = document.getElementById("composer-result-notes");
     els.resultCards = document.getElementById("composer-result-cards");
@@ -156,7 +160,10 @@ export function createPromptStudioController({
     els.wikiSearchInput = document.getElementById("tag-wiki-search");
     els.wikiClearBtn = document.getElementById("tag-wiki-clear-btn");
     els.wikiPitfallsBtn = document.getElementById("tag-wiki-pitfalls-btn");
-    els.wikiCatBar = document.getElementById("tag-wiki-categories");
+    els.wikiPitfallsLabel = document.getElementById("tag-wiki-pitfalls-label");
+    els.wikiCategory = document.getElementById("tag-wiki-categories");
+    els.wikiPrevBtn = document.getElementById("tag-wiki-prev-btn");
+    els.wikiNextBtn = document.getElementById("tag-wiki-next-btn");
     els.wikiResults = document.getElementById("tag-wiki-results");
   }
 
@@ -183,47 +190,26 @@ export function createPromptStudioController({
     els.tabComposerBtn?.setAttribute("aria-selected", String(isComp));
     els.tabWikiBtn?.classList.toggle("is-active", !isComp);
     els.tabWikiBtn?.setAttribute("aria-selected", String(!isComp));
+    els.tabComposerBtn.tabIndex = isComp ? 0 : -1;
+    els.tabWikiBtn.tabIndex = isComp ? -1 : 0;
 
     if (els.panelComposer) els.panelComposer.hidden = !isComp;
     if (els.panelWiki) els.panelWiki.hidden = isComp;
 
-    if (isComp) {
-      syncLlmConnectionsUI();
-    } else {
-      renderWikiTargetOptions();
-      renderWikiResults();
-    }
+    syncFromState();
+    if (isComp && !skillsMeta && !loadingSkills) hydrateSkillsMetadata();
     updateTriggerAria();
   }
 
   function open(tabName = "composer") {
-    lastTriggerEl = document.activeElement;
-    if (!targetPinnedByUser && els.targetSelect) {
-      els.targetSelect.value = inferTargetPresetFromStudio(state.provider, state.model);
-    }
+    if (!isOpenState) lastTriggerEl = tabName === "wiki" ? els.openTagWikiBtn : els.openComposerBtn;
 
     isOpenState = true;
-    if (els.backdrop) {
-      els.backdrop.hidden = false;
-      els.backdrop.classList.add("is-open");
-      els.backdrop.setAttribute("aria-hidden", "false");
-    }
-    if (els.drawer) {
-      els.drawer.hidden = false;
-      els.drawer.classList.add("is-open");
-      els.drawer.setAttribute("aria-hidden", "false");
-    }
-
+    els.backdrop.hidden = false;
+    els.drawer.hidden = false;
     setTab(tabName);
-    syncLlmConnectionsUI();
-    renderWikiTargetOptions();
-    renderWikiResults();
-
-    if (!skillsMeta) {
-      hydrateSkillsMetadata();
-    }
-
     window.requestAnimationFrame(() => {
+      if (!isOpenState) return;
       if (activeTab === "wiki") {
         els.wikiSearchInput?.focus();
       } else {
@@ -235,48 +221,33 @@ export function createPromptStudioController({
   function close() {
     if (!isOpenState) return;
     isOpenState = false;
-    if (els.backdrop) {
-      els.backdrop.classList.remove("is-open");
-      els.backdrop.setAttribute("aria-hidden", "true");
-      els.backdrop.hidden = true;
-    }
-    if (els.drawer) {
-      els.drawer.classList.remove("is-open");
-      els.drawer.setAttribute("aria-hidden", "true");
-      els.drawer.hidden = true;
-    }
+    els.backdrop.hidden = true;
+    els.drawer.hidden = true;
     updateTriggerAria();
-    if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
-      try {
-        lastTriggerEl.focus();
-      } catch {
-        // Ignore detached focus target
-      }
-    }
+    lastTriggerEl.focus();
+    lastTriggerEl = null;
   }
 
   // ─── Composer Knowledge Base & Connection Sync ──────────────────────────
 
   async function hydrateSkillsMetadata() {
+    loadingSkills = true;
     try {
       const data = await fetchComposerSkills();
       if (!data?.ok) return;
       skillsMeta = data;
-      renderKnowledgeRibbon();
+      const kb = data.knowledgeBase;
+      if (kb) {
+        els.kbRibbon.textContent = `${kb.totalDocs} V5 guides (${kb.totalSections} sections) · ${kb.totalTags} Danbooru/Gelbooru entries`;
+      }
+      const focusedSkill = document.activeElement?.dataset.skillId;
       renderSkillsChips();
+      if (focusedSkill) els.skillsChips.querySelector(`[data-skill-id="${CSS.escape(focusedSkill)}"]`)?.focus();
     } catch {
-      // Non-fatal: fallback UI still works
+      // Local skill choices remain available without guide metadata.
+    } finally {
+      loadingSkills = false;
     }
-  }
-
-  function renderKnowledgeRibbon() {
-    if (!els.kbRibbon || !skillsMeta?.knowledgeBase) return;
-    const kb = skillsMeta.knowledgeBase;
-    els.kbRibbon.innerHTML = `
-      <span class="composer-kb-pill">${escapeHtml(kb.totalDocs)} V5 Guides (${escapeHtml(kb.totalSections)} sections)</span>
-      <span class="composer-kb-pill">${escapeHtml(kb.totalTags)} Danbooru/Gelbooru Tags</span>
-      <span class="composer-kb-pill">V5 Auto-Linter Active</span>
-    `;
   }
 
   function renderSkillsChips() {
@@ -308,51 +279,34 @@ export function createPromptStudioController({
   }
 
   function syncLlmConnectionsUI() {
-    const conns = Array.isArray(state.llmConnections) ? state.llmConnections : [];
+    const conns = state.llmConnections || [];
     const hasConns = conns.length > 0;
-
-    if (els.noLlmBanner) els.noLlmBanner.hidden = hasConns;
-    if (els.runBtn) els.runBtn.disabled = !hasConns || isBusy;
-
-    if (!els.llmSelect) return;
-    const prevVal = els.llmSelect.value;
-    if (!hasConns) {
-      els.llmSelect.innerHTML = `<option value="">No LLM Connection Configured</option>`;
-      els.llmSelect.disabled = true;
-      if (els.llmBadge) els.llmBadge.textContent = "Not Configured";
-      return;
-    }
-
-    els.llmSelect.disabled = false;
+    const activeId = state.activeLlmConnectionId || "";
+    // Keep a local selection across unrelated studio updates, but follow Settings
+    // when a new connection becomes active.
+    const preferredId = activeId === lastActiveLlmId ? els.llmSelect.value : activeId;
+    lastActiveLlmId = activeId;
+    els.connection.hidden = !hasConns;
+    els.noLlmBanner.hidden = hasConns;
+    els.runBtn.hidden = !hasConns;
+    els.configLlmBtn.classList.toggle("btn-primary", !hasConns);
+    els.configLlmBtn.classList.toggle("btn-secondary", hasConns);
+    els.configLlmBtn.textContent = hasConns ? "Manage LLM" : "Set up LLM";
     els.llmSelect.innerHTML = conns
       .map((c) => {
         const label = `${c.name} (${c.selectedModel || c.providerPreset})`;
         return `<option value="${escapeHtml(c.id)}">${escapeHtml(label)}</option>`;
       })
       .join("");
-
-    const preferredId =
-      (prevVal && conns.some((c) => c.id === prevVal) && prevVal) ||
-      (state.activeLlmConnectionId &&
-        conns.some((c) => c.id === state.activeLlmConnectionId) &&
-        state.activeLlmConnectionId) ||
-      conns[0].id;
-
-    els.llmSelect.value = preferredId;
-    updateSelectedLlmBadge();
+    if (hasConns) {
+      els.llmSelect.value = conns.find((c) => c.id === preferredId)?.id ||
+        conns.find((c) => c.id === activeId)?.id || conns[0].id;
+    }
   }
 
-  function updateSelectedLlmBadge() {
-    if (!els.llmBadge || !els.llmSelect) return;
-    const conns = Array.isArray(state.llmConnections) ? state.llmConnections : [];
-    const chosen = conns.find((c) => c.id === els.llmSelect.value);
-    if (!chosen) {
-      els.llmBadge.textContent = "Not Configured";
-      return;
-    }
-    els.llmBadge.textContent = `${String(chosen.providerPreset || "custom").toUpperCase()} · ${
-      chosen.selectedModel || "default"
-    }`;
+  function updateOptionsSummary() {
+    els.optionsSummary.textContent = els.targetSelect.selectedOptions[0].textContent;
+    els.lintGuidance.hidden = els.targetSelect.value.startsWith("novelai");
   }
 
   function setComposerMode(mode) {
@@ -363,26 +317,24 @@ export function createPromptStudioController({
       btn.setAttribute("aria-pressed", String(isAct));
     });
 
-    if (els.ideaLabel && els.ideaInput) {
-      if (composerMode === "compile") {
-        els.ideaLabel.textContent = "Image Idea / Creative Brief";
-        els.ideaInput.placeholder =
-          'e.g. "A blonde witch on the left looming over a small armored boy kneeling on the right, dramatic manga cover, warm rim lighting"';
-      } else if (composerMode === "refine") {
-        els.ideaLabel.textContent = "Refinement Instruction (keeps current prompt context)";
-        els.ideaInput.placeholder =
-          'e.g. "Switch lighting to rainy neon night, move Character 2 further right, add soft painterly artist hook"';
-      } else {
-        els.ideaLabel.textContent = "Reported Issue (or leave blank for full V5 diagnostic audit)";
-        els.ideaInput.placeholder =
-          'e.g. "Characters are bleeding hair colors and output looks washed out / cropped too close to face"';
-      }
-    }
+    const refine = composerMode === "refine";
+    const diagnose = composerMode === "diagnose";
+    els.ideaLabel.textContent = diagnose ? "What went wrong? (optional)" : refine ? "Changes to the current prompt" : "Image idea";
+    els.ideaInput.placeholder = diagnose
+      ? "Describe an issue or leave blank for a full review of the current prompt."
+      : refine
+      ? "Move the second character to the right and switch to rainy neon lighting."
+      : "A witch towers over a kneeling knight, dramatic manga cover, warm rim light…";
+    updateRunLabel();
+  }
+
+  function updateRunLabel() {
+    els.runBtn.textContent = operation === "compose" ? "Working…"
+      : composerMode === "refine" ? "Refine prompt"
+      : composerMode === "diagnose" ? "Diagnose & fix" : "Compose prompt";
   }
 
   function captureStudioSnapshot() {
-    const promptEl = document.getElementById("prompt-input");
-    const ucEl = document.getElementById("nai-uc-input");
     return {
       provider: state.provider,
       model: state.model,
@@ -392,26 +344,23 @@ export function createPromptStudioController({
       resolutionEnabled: state.resolutionEnabled,
       thinkingLevel: state.thinkingLevel,
       selectedTools: [...(state.selectedTools || [])],
-      prompt: promptEl ? promptEl.value : "",
+      prompt: state.prompt,
       naiOptions: {
         ...state.naiOptions,
-        negativePrompt: ucEl ? ucEl.value : state.naiOptions.negativePrompt || "",
         characters: (state.naiOptions.characters || []).map((c) => ({ ...c })),
       },
     };
   }
 
   function getCurrentStudioPayloadForLlm() {
-    const promptEl = document.getElementById("prompt-input");
-    const ucEl = document.getElementById("nai-uc-input");
     return {
       provider: state.provider,
       model: state.model,
       aspectRatio: state.aspectRatio,
       resolution: state.resolution,
       tools: [...(state.selectedTools || [])],
-      prompt: promptEl ? promptEl.value : "",
-      negativePrompt: ucEl ? ucEl.value : state.naiOptions.negativePrompt || "",
+      prompt: state.prompt,
+      negativePrompt: state.naiOptions.negativePrompt,
       ucPreset: state.naiOptions.ucPreset,
       steps: state.naiOptions.steps,
       scale: state.naiOptions.scale,
@@ -448,48 +397,40 @@ export function createPromptStudioController({
       characters: (snap.naiOptions.characters || []).map((c) => ({ ...c })),
     };
 
-    const promptEl = document.getElementById("prompt-input");
-    if (promptEl) promptEl.value = snap.prompt;
-    const ucEl = document.getElementById("nai-uc-input");
-    if (ucEl) ucEl.value = state.naiOptions.negativePrompt || "";
-
+    setComposerPrompt(snap.prompt);
     renderAllCapabilityControls();
-    updatePromptCharCount();
-    onCharactersApplied?.();
     if (els.undoBtn) els.undoBtn.hidden = true;
-    showToast("Reverted last Prompt Composer apply.", { tone: "info" });
+    els.statusMsg.textContent = "Reverted the last change.";
+    els.lintBtn.focus();
   }
 
   // ─── Execute LLM Compose & Offline Lint ─────────────────────────────────
 
-  function setBusy(busy, message = "") {
-    isBusy = busy;
-    const hasConns = Array.isArray(state.llmConnections) && state.llmConnections.length > 0;
-    if (els.runBtn) {
-      els.runBtn.disabled = busy || !hasConns;
-      els.runBtn.textContent = busy ? "Composing…" : "Compose Prompt";
-    }
-    if (els.lintBtn) els.lintBtn.disabled = busy;
-    if (els.statusMsg) els.statusMsg.textContent = message;
+  function setOperation(next, message) {
+    operation = next;
+    // Keep keyboard focus on the initiating button while the request is in flight.
+    els.runBtn.setAttribute("aria-disabled", String(Boolean(operation)));
+    els.lintBtn.setAttribute("aria-disabled", String(Boolean(operation)));
+    els.lintBtn.textContent = operation === "lint" ? "Checking…" : "Lint current";
+    updateRunLabel();
+    els.statusMsg.textContent = message;
+    els.resultPanel.hidden = Boolean(operation) || !lastComposeResponse;
+    if (operation && lastComposeResponse) els.resultTitle.textContent = "Previous result";
   }
 
   async function handleRunCompose() {
-    const idea = els.ideaInput?.value.trim() || "";
-    if (composerMode !== "diagnose" && !idea) {
-      showToast(
-        composerMode === "refine"
-          ? "Enter a refinement instruction first."
-          : "Enter an image idea to compose.",
-        { tone: "warning" }
-      );
-      els.ideaInput?.focus();
+    if (operation) return;
+    const llmConnectionId = els.llmSelect.value;
+    if (!llmConnectionId) {
+      openLlmSettings?.();
       return;
     }
-
-    const llmConnectionId = els.llmSelect?.value || state.activeLlmConnectionId || "";
-    if (!llmConnectionId) {
-      showToast("Add an LLM Connection in Settings → LLM Composer first.", { tone: "warning" });
-      openLlmSettings?.();
+    const idea = els.ideaInput?.value.trim() || "";
+    if (composerMode !== "diagnose" && !idea) {
+      els.statusMsg.textContent = composerMode === "refine"
+        ? "Enter a refinement instruction first."
+        : "Enter an image idea to compose.";
+      els.ideaInput?.focus();
       return;
     }
 
@@ -497,7 +438,7 @@ export function createPromptStudioController({
       els.targetSelect?.value || inferTargetPresetFromStudio(state.provider, state.model);
     const depth = els.depthSelect?.value || "balanced";
 
-    setBusy(true, "Consulting V5 guides, Tag Wiki catalog & LLM connection…");
+    setOperation("compose", "Preparing your prompt…");
     try {
       const data = await composePromptApi({
         llmConnectionId,
@@ -511,22 +452,22 @@ export function createPromptStudioController({
       });
       lastComposeResponse = data;
       renderComposeResult(data);
-      setBusy(
-        false,
-        `Composed in ${data.llmMeta?.elapsedMs || 0}ms via ${data.llmMeta?.model || "LLM"}.`
-      );
+      setOperation("", "Prompt ready to review.");
     } catch (err) {
-      setBusy(false, err?.message || "Prompt composition failed.");
-      showToast(err?.message || "Prompt composition failed.", { tone: "error" });
+      setOperation("", err?.message || "Prompt composition failed.");
     }
   }
 
   async function handleRunOfflineLint() {
+    if (operation) return;
+    const targetPreset = els.targetSelect.value;
+    if (!targetPreset.startsWith("novelai")) {
+      els.options.open = true;
+      els.targetSelect.focus();
+      return;
+    }
     const cur = getCurrentStudioPayloadForLlm();
-    const targetPreset =
-      els.targetSelect?.value || inferTargetPresetFromStudio(state.provider, state.model);
-
-    setBusy(true, "Running deterministic V5 prompt linter…");
+    setOperation("lint", "Checking the studio prompt…");
     try {
       const data = await lintPromptApi({
         basePrompt: cur.prompt,
@@ -539,34 +480,13 @@ export function createPromptStudioController({
         qualityTags: cur.tools.includes("quality_tags"),
       });
 
-      const synthetic = {
-        ok: true,
-        mode: "lint",
-        targetPreset: data.targetPreset,
-        parsedFrom: "local-linter",
-        result: {
-          ...data.result,
-          explanation:
-            data.lintFixes.length === 0 && data.lintWarnings.length === 0
-              ? "No syntax errors or V5 pitfalls detected in the current studio prompt."
-              : `Deterministic V5 Linter found ${data.lintFixes.length} auto-fix(es) and ${data.lintWarnings.length} warning(s).`,
-        },
-        lintFixes: data.lintFixes,
-        lintWarnings: data.lintWarnings,
-        skillsUsed: ["local-v5-linter"],
-        docsUsed: [],
-        tagsInjected: 0,
-        llmMeta: { model: "Local V5 Linter (Offline)", elapsedMs: 0 },
-      };
-      lastComposeResponse = synthetic;
-      renderComposeResult(synthetic);
-      setBusy(
-        false,
-        `Lint complete: ${data.lintFixes.length} auto-fix(es), ${data.lintWarnings.length} warning(s).`
-      );
+      lastComposeResponse = data;
+      renderComposeResult(data);
+      setOperation("", data.lintFixes.length || data.lintWarnings.length
+        ? "Review the lint report before applying changes."
+        : "No fixes or warnings for the current studio prompt.");
     } catch (err) {
-      setBusy(false, err?.message || "Lint failed.");
-      showToast(err?.message || "Prompt lint failed.", { tone: "error" });
+      setOperation("", err?.message || "Prompt lint failed.");
     }
   }
 
@@ -575,7 +495,7 @@ export function createPromptStudioController({
   function renderComposeResult(data) {
     if (!els.resultPanel || !data?.result) return;
     const res = data.result;
-    els.resultPanel.hidden = false;
+    els.resultTitle.textContent = operation === "lint" ? "Offline lint report" : "Prompt preview";
 
     // Telemetry pills
     if (els.resultMeta) {
@@ -612,14 +532,14 @@ export function createPromptStudioController({
       }
       if (Array.isArray(data.lintFixes) && data.lintFixes.length > 0) {
         blocks.push(
-          `<div class="composer-note composer-note--fix"><strong>Auto-fixed (${data.lintFixes.length}):</strong><ul>${data.lintFixes
+          `<div class="composer-note composer-note--fix"><strong>Proposed fixes (${data.lintFixes.length}):</strong><ul>${data.lintFixes
             .map((f) => `<li>${escapeHtml(f)}</li>`)
             .join("")}</ul></div>`
         );
       }
       if (Array.isArray(data.lintWarnings) && data.lintWarnings.length > 0) {
         blocks.push(
-          `<div class="composer-note composer-note--warn"><strong>V5 Warnings (${data.lintWarnings.length}):</strong><ul>${data.lintWarnings
+          `<div class="composer-note composer-note--warn"><strong>Warnings (${data.lintWarnings.length}):</strong><ul>${data.lintWarnings
             .map((w) => `<li>${escapeHtml(w)}</li>`)
             .join("")}</ul></div>`
         );
@@ -800,25 +720,22 @@ export function createPromptStudioController({
     undoSnapshot = captureStudioSnapshot();
     if (els.undoBtn) els.undoBtn.hidden = false;
 
-    const promptEl = document.getElementById("prompt-input");
     const ucEl = document.getElementById("nai-uc-input");
 
-    if (part === "base-replace" && promptEl) {
-      promptEl.value = res.basePrompt || "";
-      updatePromptCharCount();
-      showToast("Applied Base Prompt to studio.", { tone: "success" });
+    if (part === "base-replace") {
+      setComposerPrompt(res.basePrompt);
+      els.statusMsg.textContent = "Replaced the base prompt.";
       return;
     }
-    if (part === "base-append" && promptEl) {
-      promptEl.value = appendCommaText(promptEl.value, res.basePrompt || "");
-      updatePromptCharCount();
-      showToast("Appended Base Prompt to studio.", { tone: "success" });
+    if (part === "base-append") {
+      setComposerPrompt(appendCommaText(state.prompt, res.basePrompt));
+      els.statusMsg.textContent = "Appended to the base prompt.";
       return;
     }
     if (part === "uc-replace") {
       state.naiOptions.negativePrompt = res.negativePrompt || "";
       if (ucEl) ucEl.value = state.naiOptions.negativePrompt;
-      showToast("Applied Undesired Content (UC).", { tone: "success" });
+      els.statusMsg.textContent = "Replaced undesired content.";
       return;
     }
     if (part === "uc-append") {
@@ -827,7 +744,7 @@ export function createPromptStudioController({
         res.negativePrompt || ""
       );
       if (ucEl) ucEl.value = state.naiOptions.negativePrompt;
-      showToast("Appended Undesired Content (UC).", { tone: "success" });
+      els.statusMsg.textContent = "Appended to undesired content.";
       return;
     }
     if (part === "chars-overwrite" || part === "chars-append") {
@@ -851,25 +768,18 @@ export function createPromptStudioController({
       renderAllCapabilityControls();
       onCharactersApplied?.();
       renderWikiTargetOptions();
-      showToast(
-        `${part === "chars-append" ? "Appended" : "Applied"} ${incoming.length} character box${
-          incoming.length === 1 ? "" : "es"
-        } with spatial positions.`,
-        { tone: "success" }
-      );
+      els.statusMsg.textContent = `${next.length} of ${maxChars} character slots in use.`;
       return;
     }
     if (part === "settings") {
       applySettingsObject(res.recommendedSettings);
       renderAllCapabilityControls();
-      showToast("Applied recommended studio settings.", { tone: "success" });
+      els.statusMsg.textContent = "Applied recommended settings.";
       return;
     }
     if (part === "all") {
       applySettingsObject(res.recommendedSettings);
-      if (promptEl && res.basePrompt) {
-        promptEl.value = res.basePrompt;
-      }
+      if (res.basePrompt) setComposerPrompt(res.basePrompt);
       if (state.provider === "novelai") {
         state.naiOptions.negativePrompt = res.negativePrompt || "";
         if (ucEl) ucEl.value = state.naiOptions.negativePrompt;
@@ -886,40 +796,28 @@ export function createPromptStudioController({
         }
       }
       renderAllCapabilityControls();
-      updatePromptCharCount();
       if (state.provider === "novelai" && Array.isArray(res.characters) && res.characters.length > 0) {
         onCharactersApplied?.();
       }
       renderWikiTargetOptions();
-      showToast("Applied all composed prompt fields & settings.", {
-        tone: "success",
-        actionLabel: "Undo",
-        onAction: () => restoreUndoSnapshot(),
-      });
+      els.statusMsg.textContent = "Applied prompt and settings.";
+      els.undoBtn.focus();
     }
   }
 
   // ─── Tag Wiki Catalog Browser ───────────────────────────────────────────
 
-  function renderWikiCategoryBar() {
-    if (!els.wikiCatBar) return;
-    const totalTags = TAG_CATEGORIES.reduce((s, c) => s + c.tags.length, 0);
-    const pills = [
-      `<button type="button" class="wiki-cat-pill ${
-        !wikiCategory && !wikiShowPitfalls ? "is-active" : ""
-      }" data-wiki-cat="">All (${totalTags})</button>`,
-      ...TAG_CATEGORIES.map(
-        (cat) => `
-          <button
-            type="button"
-            class="wiki-cat-pill ${wikiCategory === cat.id && !wikiShowPitfalls ? "is-active" : ""}"
-            data-wiki-cat="${escapeHtml(cat.id)}"
-            title="${escapeHtml(cat.group)}"
-          >${escapeHtml(cat.name)} <span>(${cat.tags.length})</span></button>
-        `
-      ),
-    ];
-    els.wikiCatBar.innerHTML = pills.join("");
+  function renderWikiCategories() {
+    els.wikiCategory.add(new Option("All categories", ""));
+    let group;
+    for (const cat of TAG_CATEGORIES) {
+      if (group?.label !== cat.group) {
+        group = document.createElement("optgroup");
+        group.label = cat.group;
+        els.wikiCategory.append(group);
+      }
+      group.append(new Option(`${cat.name} (${cat.tags.length})`, cat.id));
+    }
   }
 
   function renderWikiTargetOptions() {
@@ -927,13 +825,15 @@ export function createPromptStudioController({
     const prev = wikiTarget;
     const chars = Array.isArray(state.naiOptions?.characters) ? state.naiOptions.characters : [];
     const options = [
-      { value: "base", label: "Insert into: Base Prompt" },
-      { value: "uc", label: "Insert into: Undesired Content (UC)" },
-      ...chars.map((c, idx) => {
-        const preview = (c.prompt || "").trim().slice(0, 22);
+      { value: "base", label: "Base prompt" },
+      ...(state.provider === "novelai" && state.model !== "nai-diffusion-5-full-medium"
+        ? [{ value: "uc", label: "Undesired content (UC)" }] : []),
+      ...(state.provider === "novelai" ? chars : []).map((c, idx) => {
+        const prompt = (c.prompt || "").trim();
+        const preview = prompt.length > 22 ? `${prompt.slice(0, 22)}…` : prompt;
         return {
           value: `char:${idx}`,
-          label: `Insert into: Character C${idx + 1}${preview ? ` (${preview}…)` : ""}`,
+          label: `Character C${idx + 1}${preview ? ` (${preview})` : ""}`,
         };
       }),
     ];
@@ -959,8 +859,7 @@ export function createPromptStudioController({
       const idx = Number(wikiTarget.slice(5));
       return state.naiOptions?.characters?.[idx]?.prompt || "";
     }
-    const promptEl = document.getElementById("prompt-input");
-    return promptEl ? promptEl.value : "";
+    return state.prompt;
   }
 
   function setActiveTargetText(nextText) {
@@ -979,24 +878,43 @@ export function createPromptStudioController({
       }
       return;
     }
-    const promptEl = document.getElementById("prompt-input");
-    if (promptEl) {
-      promptEl.value = nextText;
-      updatePromptCharCount();
+    setComposerPrompt(nextText);
+  }
+
+  function wikiTagButton(tag, activeTags) {
+    const safeTag = escapeHtml(tag);
+    return `<button type="button" class="wiki-tag-insert-btn" data-wiki-insert="${safeTag}"
+      aria-pressed="${activeTags.has(tag.toLowerCase())}" aria-label="${safeTag}">${safeTag}</button>`;
+  }
+
+  // Updating the field should not rebuild results, lose keyboard focus or reset scroll.
+  function syncWikiSelection() {
+    const activeTags = parseTagSet(getActiveTargetText());
+    for (const btn of els.wikiResults.querySelectorAll("[data-wiki-insert]")) {
+      btn.setAttribute("aria-pressed", String(activeTags.has(btn.dataset.wikiInsert.toLowerCase())));
     }
   }
 
-  function renderWikiResults() {
-    if (!els.wikiResults) return;
-    const activeTags = parseTagSet(getActiveTargetText());
-
-    if (els.wikiPitfallsBtn) {
-      els.wikiPitfallsBtn.classList.toggle("is-active", wikiShowPitfalls);
-      els.wikiPitfallsBtn.setAttribute("aria-pressed", String(wikiShowPitfalls));
+  function filterWikiResults() {
+    wikiStart = 0;
+    wikiQuery = els.wikiSearchInput.value.trim();
+    els.wikiClearBtn.hidden = !els.wikiSearchInput.value;
+    if (!wikiShowPitfalls) {
+      // searchTagCatalog deduplicates global results across categories. Count
+      // those matches, not raw category entries or just the displayed page.
+      wikiMatches = searchTagCatalog(wikiQuery, { categoryId: els.wikiCategory.value, limit: Infinity });
     }
+    renderWikiPage();
+  }
+
+  function renderWikiPage() {
+    const activeTags = parseTagSet(getActiveTargetText());
+    const paged = !wikiShowPitfalls && wikiMatches.length > WIKI_PAGE_SIZE;
+    els.wikiPrevBtn.hidden = els.wikiNextBtn.hidden = !paged;
+    els.wikiResults.scrollTop = 0;
 
     if (wikiShowPitfalls) {
-      const q = wikiQuery.trim().toLowerCase();
+      const q = wikiQuery.toLowerCase();
       const renames = Object.entries(TAG_CATALOG_META.naiV5Renames).filter(
         ([oldT, newT]) => !q || oldT.toLowerCase().includes(q) || newT.toLowerCase().includes(q)
       );
@@ -1009,7 +927,7 @@ export function createPromptStudioController({
       );
 
       if (els.wikiCountBadge) {
-        els.wikiCountBadge.textContent = `${renames.length} renames · ${pitfalls.length} pitfalls`;
+        els.wikiCountBadge.textContent = `${renames.length} rename${renames.length === 1 ? "" : "s"} · ${pitfalls.length} pitfall${pitfalls.length === 1 ? "" : "s"}`;
       }
 
       const renameHtml = renames.length
@@ -1018,17 +936,12 @@ export function createPromptStudioController({
           <div class="wiki-pitfall-list">
             ${renames
               .map(([oldT, newT]) => {
-                const inTarget = activeTags.has(newT.toLowerCase());
                 return `
                   <div class="wiki-pitfall-card">
                     <div class="wiki-pitfall-top">
                       <span class="wiki-avoid-chip"><s>${escapeHtml(oldT)}</s></span>
                       <span class="wiki-arrow">→</span>
-                      <button
-                        type="button"
-                        class="wiki-tag-insert-btn ${inTarget ? "is-added" : ""}"
-                        data-wiki-insert="${escapeHtml(newT)}"
-                      >${inTarget ? "✓ " : "+ "}${escapeHtml(newT)}</button>
+                      ${wikiTagButton(newT, activeTags)}
                     </div>
                   </div>
                 `;
@@ -1044,21 +957,16 @@ export function createPromptStudioController({
           <div class="wiki-pitfall-list">
             ${pitfalls
               .map((p) => {
-                const firstRec = p.use.split("/")[0].replace(/\s*\([^)]*\)\s*$/, "").trim();
-                const inTarget = activeTags.has(firstRec.toLowerCase());
+                // Keep canonical qualifiers such as “rouge (makeup)”, not extra
+                // alternatives, suggested combinations or medium annotations.
+                const firstRec = p.use.split(/\s+(?:\/|\+|\(\+|\(\d+D\))/, 1)[0];
                 return `
                   <div class="wiki-pitfall-card">
                     <div class="wiki-pitfall-top">
                       <span class="wiki-avoid-chip">Avoid: ${escapeHtml(p.avoid)}</span>
                       <span class="wiki-arrow">→</span>
-                      <span class="wiki-use-chip">${escapeHtml(p.use)}</span>
-                      ${
-                        firstRec
-                          ? `<button type="button" class="mini-btn wiki-quick-use-btn ${inTarget ? "is-added" : ""}" data-wiki-insert="${escapeHtml(firstRec)}">${
-                              inTarget ? "✓" : "+"
-                            } ${escapeHtml(firstRec)}</button>`
-                          : ""
-                      }
+                      ${wikiTagButton(firstRec, activeTags)}
+                      <span class="wiki-use-chip">${escapeHtml(p.use.slice(firstRec.length))}</span>
                     </div>
                     <p class="wiki-pitfall-reason">${escapeHtml(p.reason)}</p>
                   </div>
@@ -1071,29 +979,29 @@ export function createPromptStudioController({
 
       els.wikiResults.innerHTML =
         renameHtml + pitfallHtml ||
-        `<div class="wiki-empty-state">No pitfalls match "${escapeHtml(wikiQuery)}".</div>`;
+        `<div class="wiki-empty-state">No renames or pitfalls match “${escapeHtml(wikiQuery)}”.</div>`;
       return;
     }
 
-    const matches = searchTagCatalog(wikiQuery, {
-      categoryId: wikiCategory,
-      limit: 160,
-    });
+    const count = wikiMatches.length;
+    const end = Math.min(wikiStart + WIKI_PAGE_SIZE, count);
+    const range = paged ? `${wikiStart + 1}–${end} of ` : "";
+    els.wikiCountBadge.textContent = `${range}${count} tag${count === 1 ? "" : "s"}`;
+    const focused = document.activeElement;
+    els.wikiPrevBtn.disabled = wikiStart === 0;
+    els.wikiNextBtn.disabled = end === count;
+    if (paged && focused === els.wikiNextBtn && focused.disabled) els.wikiPrevBtn.focus();
+    if (paged && focused === els.wikiPrevBtn && focused.disabled) els.wikiNextBtn.focus();
 
-    if (els.wikiCountBadge) {
-      els.wikiCountBadge.textContent = `${matches.length} tag${matches.length === 1 ? "" : "s"}`;
-    }
-
-    if (matches.length === 0) {
-      els.wikiResults.innerHTML = `<div class="wiki-empty-state">No verified tags match "${escapeHtml(
+    if (!count) {
+      els.wikiResults.innerHTML = `<div class="wiki-empty-state">No tags match “${escapeHtml(
         wikiQuery
-      )}". Try a simpler keyword or toggle Pitfalls &amp; V5 Renames.</div>`;
+      )}”. Try another keyword or category.</div>`;
       return;
     }
 
-    els.wikiResults.innerHTML = matches
+    els.wikiResults.innerHTML = wikiMatches.slice(wikiStart, end)
       .map((item) => {
-        const inTarget = activeTags.has(item.tag.toLowerCase());
         const srcLabel =
           item.source === "both"
             ? "Danbooru + Gelbooru"
@@ -1101,14 +1009,9 @@ export function createPromptStudioController({
             ? "Danbooru"
             : "Gelbooru";
         return `
-          <div class="wiki-tag-card ${inTarget ? "is-in-target" : ""}">
+          <div class="wiki-tag-card">
             <div class="wiki-tag-card-head">
-              <button
-                type="button"
-                class="wiki-tag-insert-btn ${inTarget ? "is-added" : ""}"
-                data-wiki-insert="${escapeHtml(item.tag)}"
-                title="${inTarget ? "Click to remove from target field" : "Click to insert into target field"}"
-              >${inTarget ? "✓ " : "+ "}${escapeHtml(item.tag)}</button>
+              ${wikiTagButton(item.tag, activeTags)}
               <div class="wiki-tag-badges">
                 <span class="wiki-cat-badge">${escapeHtml(item.categoryName)}</span>
                 <span class="wiki-src-badge">${escapeHtml(srcLabel)}</span>
@@ -1136,13 +1039,18 @@ export function createPromptStudioController({
     els.closeBtn?.addEventListener("click", close);
     els.backdrop?.addEventListener("click", close);
 
-    els.tabComposerBtn?.addEventListener("click", () => setTab("composer"));
-    els.tabWikiBtn?.addEventListener("click", () => setTab("wiki"));
+    els.tabComposerBtn.addEventListener("click", () => setTab("composer"));
+    els.tabWikiBtn.addEventListener("click", () => setTab("wiki"));
+    els.tabComposerBtn.closest('[role="tablist"]').addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      const toWiki = e.key === "End" || (e.key !== "Home" && activeTab === "composer");
+      setTab(toWiki ? "wiki" : "composer");
+      (toWiki ? els.tabWikiBtn : els.tabComposerBtn).focus();
+    });
 
     // Composer events
-    els.llmSelect?.addEventListener("change", updateSelectedLlmBadge);
-    els.configLlmBtn?.addEventListener("click", () => openLlmSettings?.());
-    els.noLlmSetupBtn?.addEventListener("click", () => openLlmSettings?.());
+    els.configLlmBtn.addEventListener("click", () => openLlmSettings?.());
 
     els.modeBar?.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-composer-mode]");
@@ -1151,6 +1059,8 @@ export function createPromptStudioController({
 
     els.targetSelect?.addEventListener("change", () => {
       targetPinnedByUser = true;
+      updateOptionsSummary();
+      if (!operation) els.statusMsg.textContent = "";
     });
 
     els.autoSkillsChk?.addEventListener("change", () => {
@@ -1161,15 +1071,17 @@ export function createPromptStudioController({
       const btn = e.target.closest("[data-skill-id]");
       if (!btn) return;
       const id = btn.dataset.skillId;
-      if (selectedSkills.has(id)) selectedSkills.delete(id);
-      else selectedSkills.add(id);
-      renderSkillsChips();
+      const selected = !selectedSkills.has(id);
+      if (selected) selectedSkills.add(id);
+      else selectedSkills.delete(id);
+      btn.classList.toggle("is-active", selected);
+      btn.setAttribute("aria-pressed", String(selected));
     });
 
     els.ideaInput?.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
-        handleRunCompose();
+        if (!e.repeat) handleRunCompose();
       }
     });
 
@@ -1185,38 +1097,34 @@ export function createPromptStudioController({
     });
 
     // Tag Wiki events
-    els.wikiTargetSelect?.addEventListener("change", () => {
-      wikiTarget = els.wikiTargetSelect.value || "base";
-      renderWikiResults();
+    els.wikiTargetSelect.addEventListener("change", () => {
+      wikiTarget = els.wikiTargetSelect.value;
+      syncWikiSelection();
     });
-
-    els.wikiSearchInput?.addEventListener("input", () => {
-      wikiQuery = els.wikiSearchInput.value || "";
-      if (els.wikiClearBtn) els.wikiClearBtn.hidden = !wikiQuery.trim();
-      renderWikiResults();
+    els.wikiSearchInput.addEventListener("input", filterWikiResults);
+    els.wikiClearBtn.addEventListener("click", () => {
+      els.wikiSearchInput.value = "";
+      filterWikiResults();
+      els.wikiSearchInput.focus();
     });
-
-    els.wikiClearBtn?.addEventListener("click", () => {
-      wikiQuery = "";
-      if (els.wikiSearchInput) els.wikiSearchInput.value = "";
-      if (els.wikiClearBtn) els.wikiClearBtn.hidden = true;
-      renderWikiResults();
-      els.wikiSearchInput?.focus();
-    });
-
-    els.wikiPitfallsBtn?.addEventListener("click", () => {
+    els.wikiPitfallsBtn.addEventListener("click", () => {
       wikiShowPitfalls = !wikiShowPitfalls;
-      renderWikiCategoryBar();
-      renderWikiResults();
+      els.wikiCategory.hidden = wikiShowPitfalls;
+      els.wikiPitfallsLabel.hidden = !wikiShowPitfalls;
+      els.wikiPitfallsBtn.textContent = wikiShowPitfalls ? "Back to tags" : "V5 pitfalls";
+      const searchLabel = wikiShowPitfalls ? "Search renames and pitfalls" : "Search tags and descriptions";
+      els.wikiSearchInput.placeholder = `${searchLabel}…`;
+      els.wikiSearchInput.setAttribute("aria-label", searchLabel);
+      filterWikiResults();
     });
-
-    els.wikiCatBar?.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-wiki-cat]");
-      if (!btn) return;
-      wikiShowPitfalls = false;
-      wikiCategory = btn.dataset.wikiCat || "";
-      renderWikiCategoryBar();
-      renderWikiResults();
+    els.wikiCategory.addEventListener("change", filterWikiResults);
+    els.wikiPrevBtn.addEventListener("click", () => {
+      wikiStart -= WIKI_PAGE_SIZE;
+      renderWikiPage();
+    });
+    els.wikiNextBtn.addEventListener("click", () => {
+      wikiStart += WIKI_PAGE_SIZE;
+      renderWikiPage();
     });
 
     els.wikiResults?.addEventListener("click", (e) => {
@@ -1224,21 +1132,8 @@ export function createPromptStudioController({
       if (!btn) return;
       const tag = btn.dataset.wikiInsert;
       const current = getActiveTargetText();
-      const { nextText, action } = toggleTagInCommaString(current, tag);
-      setActiveTargetText(nextText);
-      renderWikiResults();
-      const targetName =
-        wikiTarget === "uc"
-          ? "Undesired Content"
-          : wikiTarget.startsWith("char:")
-          ? `Character C${Number(wikiTarget.slice(5)) + 1}`
-          : "Base Prompt";
-      showToast(
-        action === "added"
-          ? `Inserted "${tag}" into ${targetName}.`
-          : `Removed "${tag}" from ${targetName}.`,
-        { tone: action === "added" ? "success" : "info" }
-      );
+      setActiveTargetText(toggleTagInCommaString(current, tag));
+      syncWikiSelection();
     });
   }
 
@@ -1247,18 +1142,20 @@ export function createPromptStudioController({
     if (!targetPinnedByUser && els.targetSelect) {
       els.targetSelect.value = inferTargetPresetFromStudio(state.provider, state.model);
     }
+    updateOptionsSummary();
     if (isOpenState && activeTab === "wiki") {
       renderWikiTargetOptions();
-      renderWikiResults();
+      if (wikiMatches === null) filterWikiResults();
+      else syncWikiSelection();
     }
   }
 
   function init() {
     cacheDom();
-    renderWikiCategoryBar();
+    renderWikiCategories();
     renderSkillsChips();
     setComposerMode("compile");
-    syncLlmConnectionsUI();
+    syncFromState();
     bindEvents();
   }
 

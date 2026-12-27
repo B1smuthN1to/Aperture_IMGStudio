@@ -14,7 +14,6 @@ import {
   state,
   selectModel,
   applyBranchConnectionForProvider,
-  updateRoutingAndTokens,
 } from "./state.js";
 import {
   saveBranchBindings,
@@ -62,7 +61,9 @@ export function createSettingsConnectionsController({
   let editingLlmId = "";
   let draftLlmPolledModels = [];
   let draftLlmManualModels = [];
-  let draftLlmRoutingOptions = {};
+  let draftLlmPolledAt = null;
+  let editorRevision = 0;
+  let pollRevision = 0;
   let lastAutoFilledBaseUrl = "";
   let lastAutoFilledModel = "";
 
@@ -70,11 +71,17 @@ export function createSettingsConnectionsController({
 
   function cacheElements() {
     els.tabBar = document.getElementById("settings-tabbar");
+    els.status = document.getElementById("settings-status-msg");
     els.tabPanels = Array.from(document.querySelectorAll("[data-settings-panel]"));
     els.branchGrid = document.getElementById("branch-bindings-grid");
+    els.vaultEditor = document.getElementById("vault-endpoint-editor");
+    els.vaultSaveBtn = document.getElementById("vault-save-ep-btn");
 
     // LLM Composer Connections UI
     els.llmList = document.getElementById("llm-connections-list");
+    els.llmEditor = document.getElementById("llm-editor");
+    els.llmKeyNote = document.getElementById("llm-key-note");
+    els.llmPolledField = document.getElementById("llm-polled-field");
     els.llmFormTitle = document.getElementById("llm-editor-title");
     els.llmName = document.getElementById("llm-conn-name");
     els.llmPreset = document.getElementById("llm-conn-preset");
@@ -105,23 +112,53 @@ export function createSettingsConnectionsController({
   // ── Settings Modal Tab Navigation ────────────────────────────────────────
 
   function activateTab(tabId) {
-    if (!tabId) return;
+    const selected = els.tabs.find((tab) => tab.dataset.settingsTab === tabId);
+    if (!selected) return;
+    const changed = activeSettingsTab !== tabId;
     activeSettingsTab = tabId;
-    if (els.tabBar) {
-      const tabs = els.tabBar.querySelectorAll("[data-settings-tab]");
-      for (const tab of tabs) {
-        const isAct = tab.dataset.settingsTab === tabId;
-        tab.classList.toggle("is-active", isAct);
-        tab.setAttribute("aria-selected", String(isAct));
-        tab.tabIndex = isAct ? 0 : -1;
-      }
+    for (const tab of els.tabs) {
+      const active = tab === selected;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
     }
     for (const panel of els.tabPanels) {
-      const match = panel.dataset.settingsPanel === tabId;
-      panel.hidden = !match;
-      if (match) panel.removeAttribute("hidden");
-      else panel.setAttribute("hidden", "");
+      panel.hidden = panel.dataset.settingsPanel !== tabId;
     }
+    if (changed) {
+      els.tabPanels[0].parentElement.scrollTop = 0;
+      els.status.textContent = "";
+    }
+    selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function bindSettingsTabs() {
+    els.tabs = Array.from(els.tabBar.querySelectorAll("[data-settings-tab]"));
+    for (const tab of els.tabs) {
+      const id = tab.dataset.settingsTab;
+      const panel = els.tabPanels.find((el) => el.dataset.settingsPanel === id);
+      tab.id ||= `settings-tab-${id}`;
+      panel.id ||= `settings-panel-${id}`;
+      tab.setAttribute("aria-controls", panel.id);
+      panel.setAttribute("aria-labelledby", tab.id);
+      tab.addEventListener("click", () => activateTab(id));
+    }
+    els.tabBar.addEventListener("keydown", (event) => {
+      const index = els.tabs.indexOf(event.target);
+      if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+      const count = els.tabs.length;
+      let next;
+      switch (event.key) {
+        case "ArrowLeft": next = (index + count - 1) % count; break;
+        case "ArrowRight": next = (index + 1) % count; break;
+        case "Home": next = 0; break;
+        case "End": next = count - 1; break;
+        default: return;
+      }
+      event.preventDefault();
+      activateTab(els.tabs[next].dataset.settingsTab);
+      els.tabs[next].focus({ preventScroll: true });
+    });
   }
 
   // ── Per-Branch Auto-Binding & Model Polling / Manual Entry ───────────────
@@ -148,156 +185,124 @@ export function createSettingsConnectionsController({
     );
   }
 
-  function renderBranchBindingsGrid() {
-    if (!els.branchGrid) return;
+  function getBoundEndpoint(providerId) {
+    const id = state.branchBindings?.[providerId];
+    return id && id !== "direct"
+      ? state.savedEndpoints.find((ep) => ep.id === id && ep.protocolFamily === providerId)
+      : null;
+  }
 
-    els.branchGrid.innerHTML = BRANCH_META.map((branch) => {
-      const boundId = state.branchBindings?.[branch.id] || "direct";
-      const matchingVaultEps = (state.savedEndpoints || []).filter(
-        (ep) => ep.protocolFamily === branch.id
-      );
-      const boundEp =
-        boundId !== "direct"
-          ? matchingVaultEps.find((ep) => ep.id === boundId) || null
-          : null;
+  function modelOptions(models) {
+    if (!models.length) return "";
+    return `<option value="">Choose from ${models.length} models</option>` + models.map((m) =>
+      `<option value="${escapeHtml(m.id)}">${m.isImageCapable ? "★ " : ""}${escapeHtml(m.label || m.id)}</option>`
+    ).join("");
+  }
 
-      const modelSource = boundEp
-        ? {
-            polledModels: boundEp.polledModels || [],
-            polledModelsAt: boundEp.polledModelsAt || null,
-            manualModels: boundEp.manualModels || [],
-          }
-        : state.directModels?.[branch.id] || {
-            polledModels: [],
-            polledModelsAt: null,
-            manualModels: [],
-          };
-
-      const isCurrentBranch = state.provider === branch.id;
-      const selectOpts = [
-        `<option value="direct"${!boundEp ? " selected" : ""}>Direct Official ${escapeHtml(
-          PROVIDERS[branch.id]?.name || branch.id
-        )} API</option>`,
-        ...matchingVaultEps.map(
-          (ep) =>
-            `<option value="${escapeHtml(ep.id)}"${
-              boundEp?.id === ep.id ? " selected" : ""
-            }>Vault · ${escapeHtml(ep.name)} (${escapeHtml(ep.baseUrl)})</option>`
-        ),
-      ].join("");
-
-      const polledCount = modelSource.polledModels.length;
-      const polledAtText = modelSource.polledModelsAt
-        ? ` · polled ${formatShortTime(modelSource.polledModelsAt)}`
-        : "";
-      const polledSelectOpts =
-        polledCount > 0
-          ? [
-              `<option value="">Polled models (${polledCount}) — click to select…</option>`,
-              ...modelSource.polledModels.map((m) => {
-                const tag = m.isImageCapable ? "★ " : "";
-                return `<option value="${escapeHtml(m.id)}">${tag}${escapeHtml(
-                  m.label || m.id
-                )}</option>`;
-              }),
-            ].join("")
-          : `<option value="">No polled models yet — click Poll Models</option>`;
-
-      const manualChipsHtml =
-        modelSource.manualModels.length > 0
-          ? modelSource.manualModels
-              .map(
-                (mid) => `<span class="model-id-chip">
-                  <button type="button" class="model-id-chip-use" data-branch-use-model="${escapeHtml(
-                    branch.id
-                  )}" data-model-id="${escapeHtml(mid)}" title="Use model ${escapeHtml(
-                  mid
-                )}">${escapeHtml(mid)}</button>
-                  <button type="button" class="model-id-chip-rm" data-branch-rm-manual="${escapeHtml(
-                    branch.id
-                  )}" data-model-id="${escapeHtml(mid)}" aria-label="Remove manual model ${escapeHtml(
-                  mid
-                )}">×</button>
-                </span>`
-              )
-              .join("")
-          : `<span class="micro-field-label">No manual model IDs saved for this connection.</span>`;
-
-      return `<div class="branch-binding-card${
-        isCurrentBranch ? " is-active-branch" : ""
-      }" data-branch-card="${escapeHtml(branch.id)}">
-        <div class="branch-card-header">
-          <div class="branch-card-title">
-            <span class="provider-dot ${branch.dotClass}" aria-hidden="true"></span>
-            <strong>${escapeHtml(branch.label)} Branch</strong>
-            ${
-              isCurrentBranch
-                ? `<span class="quota-source-pill is-verified">Active Branch</span>`
-                : ""
-            }
-          </div>
-          <button type="button" class="mini-btn" data-branch-poll="${escapeHtml(
-            branch.id
-          )}">Poll Models</button>
-        </div>
-
-        <div class="form-field">
-          <label class="micro-field-label" for="branch-bind-select-${escapeHtml(
-            branch.id
-          )}">Assigned Connection (auto-activates when switching to ${escapeHtml(
-        branch.label
-      )})</label>
-          <select id="branch-bind-select-${escapeHtml(
-            branch.id
-          )}" class="select-input select-input--compact" data-branch-bind-select="${escapeHtml(
-        branch.id
-      )}">
-            ${selectOpts}
-          </select>
-        </div>
-
-        <div class="branch-models-row">
-          <div class="form-field">
-            <label class="micro-field-label" for="branch-polled-select-${escapeHtml(
-              branch.id
-            )}">Polled Models (${polledCount}${escapeHtml(polledAtText)})</label>
-            <select id="branch-polled-select-${escapeHtml(
-              branch.id
-            )}" class="select-input select-input--compact" data-branch-polled-select="${escapeHtml(
-        branch.id
-      )}"${polledCount === 0 ? " disabled" : ""}>
-              ${polledSelectOpts}
-            </select>
-          </div>
-          <div class="form-field">
-            <label class="micro-field-label" for="branch-manual-input-${escapeHtml(
-              branch.id
-            )}">Add Manual Model ID</label>
-            <div class="masked-input-group">
-              <input
-                type="text"
-                id="branch-manual-input-${escapeHtml(branch.id)}"
-                class="text-input mono-input text-input--compact"
-                placeholder="e.g. custom-model-v2"
-                data-branch-manual-input="${escapeHtml(branch.id)}"
-                spellcheck="false"
-              >
-              <button type="button" class="mini-btn" data-branch-add-manual="${escapeHtml(
-                branch.id
-              )}">Add</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="model-chip-row">${manualChipsHtml}</div>
-        <div class="poll-status-line" data-branch-poll-status="${escapeHtml(
-          branch.id
-        )}" aria-live="polite"></div>
-      </div>`;
+  function modelChips(models, providerId = "") {
+    return models.map((model) => {
+      const id = escapeHtml(model);
+      const use = providerId
+        ? `data-branch-use-model="${providerId}" data-model-id="${id}"`
+        : `data-llm-use-manual="${id}"`;
+      const remove = providerId
+        ? `data-branch-rm-manual="${providerId}" data-model-id="${id}"`
+        : `data-llm-rm-manual="${id}"`;
+      return `<span class="model-id-chip">
+        <button type="button" class="model-id-chip-use" ${use} title="Use ${id}">${id}</button>
+        <button type="button" class="model-id-chip-rm" ${remove} aria-label="Remove ${id}">×</button>
+      </span>`;
     }).join("");
   }
 
+  function branchCard({ id, label, dotClass }) {
+    return `<fieldset class="branch-binding-card" data-branch-card="${id}" aria-labelledby="branch-title-${id}">
+      <div class="branch-card-title" id="branch-title-${id}">
+        <strong><span class="provider-dot ${dotClass}" aria-hidden="true"></span>${label}</strong>
+        <span class="branch-current" hidden>Selected</span>
+      </div>
+      <div class="form-field">
+        <label class="field-label" for="branch-bind-select-${id}">Connection</label>
+        <div class="branch-controls">
+          <select id="branch-bind-select-${id}" class="select-input" data-branch-bind-select="${id}"></select>
+          <button type="button" class="mini-btn" data-branch-poll="${id}" aria-label="Poll models for ${label}">Poll models</button>
+        </div>
+      </div>
+      <div class="form-field">
+        <label class="field-label" for="branch-manual-input-${id}">Manual model ID</label>
+        <div class="masked-input-group">
+          <input type="text" id="branch-manual-input-${id}" class="text-input mono-input"
+            data-branch-manual-input="${id}" spellcheck="false" autocomplete="off">
+          <button type="button" class="mini-btn" data-branch-add-manual="${id}" aria-label="Add ${label} model">Add</button>
+        </div>
+      </div>
+      <div class="branch-discovered form-field" hidden>
+        <label class="field-label" for="branch-polled-select-${id}"></label>
+        <select id="branch-polled-select-${id}" class="select-input" data-branch-polled-select="${id}"></select>
+      </div>
+      <div class="model-chip-row"></div>
+      <div class="poll-status-line" data-branch-poll-status="${id}" aria-live="polite"></div>
+    </fieldset>`;
+  }
+
+  function syncBranchSelection() {
+    for (const card of els.branchGrid.children) {
+      const current = state.provider === card.dataset.branchCard;
+      card.classList.toggle("is-active-branch", current);
+      card.querySelector(".branch-current").hidden = !current;
+      const models = card.querySelector("[data-branch-polled-select]");
+      models.value = current ? state.model : "";
+      if (models.selectedIndex < 0) models.selectedIndex = 0;
+    }
+  }
+
+  function useBranchModel(providerId, modelId) {
+    applyBranchConnectionForProvider(providerId);
+    selectModel(modelId, providerId);
+    syncBranchSelection();
+    onModelsOrRoutingChanged();
+    showToast(`Selected model “${modelId}”.`, { tone: "info" });
+  }
+
+  function renderBranchBindingsGrid() {
+    if (!els.branchGrid) return;
+    // Keep the inputs and live regions mounted while another provider updates.
+    if (!els.branchGrid.childElementCount) {
+      els.branchGrid.innerHTML = BRANCH_META.map(branchCard).join("");
+    }
+    for (const card of els.branchGrid.children) {
+      const id = card.dataset.branchCard;
+      const bound = getBoundEndpoint(id);
+      const connection = bound?.id || "direct";
+      const source = bound || state.directModels?.[id];
+      const polled = source?.polledModels || [];
+      const binding = card.querySelector("[data-branch-bind-select]");
+      binding.innerHTML = `<option value="direct">Direct API</option>` + state.savedEndpoints
+        .filter((ep) => ep.protocolFamily === id)
+        .map((ep) => `<option value="${escapeHtml(ep.id)}">${escapeHtml(ep.name)} · ${escapeHtml(ep.baseUrl)}</option>`)
+        .join("");
+      binding.value = connection;
+      binding.title = bound ? `${bound.name} · ${bound.baseUrl}` : `Direct ${PROVIDERS[id].name} API`;
+      if (card.dataset.connection !== connection) {
+        card.dataset.connection = connection;
+        card.querySelector("[data-branch-manual-input]").value = "";
+        card.querySelector("[data-branch-poll-status]").textContent = "";
+      }
+      const discovered = card.querySelector(".branch-discovered");
+      discovered.hidden = !polled.length;
+      const time = formatShortTime(source?.polledModelsAt);
+      discovered.querySelector("label").textContent = time ? `Discovered models · ${time}` : "Discovered models";
+      const models = discovered.querySelector("select");
+      models.disabled = !polled.length;
+      models.innerHTML = modelOptions(polled);
+      card.querySelector(".model-chip-row").innerHTML = modelChips(source?.manualModels || [], id);
+    }
+    syncBranchSelection();
+  }
+
   async function handleBranchBindingChange(providerId, targetVal) {
+    const card = els.branchGrid.querySelector(`[data-branch-card="${providerId}"]`);
+    card.disabled = true;
     try {
       const res = await saveBranchBindings({ [providerId]: targetVal });
       if (res?.branchBindings) {
@@ -314,8 +319,8 @@ export function createSettingsConnectionsController({
           : null;
       showToast(
         ep
-          ? `Bound ${PROVIDERS[providerId]?.name} branch → Vault "${ep.name}".`
-          : `Bound ${PROVIDERS[providerId]?.name} branch → Direct Official API.`,
+          ? `${PROVIDERS[providerId].name} now uses “${ep.name}”.`
+          : `${PROVIDERS[providerId].name} now uses its direct API.`,
         { tone: "info" }
       );
     } catch (err) {
@@ -323,29 +328,19 @@ export function createSettingsConnectionsController({
         tone: "error",
       });
       renderBranchBindingsGrid();
+    } finally {
+      card.disabled = false;
     }
   }
 
   async function handleBranchPollModels(providerId, triggerBtn) {
-    const boundId = state.branchBindings?.[providerId] || "direct";
-    const boundEp =
-      boundId !== "direct"
-        ? state.savedEndpoints.find(
-            (e) => e.id === boundId && e.protocolFamily === providerId
-          )
-        : null;
-
-    const statusEl = els.branchGrid?.querySelector(
-      `[data-branch-poll-status="${providerId}"]`
-    );
-    if (triggerBtn) {
-      triggerBtn.disabled = true;
-      triggerBtn.textContent = "Polling…";
-    }
-    if (statusEl) {
-      statusEl.textContent = "Querying upstream /models catalog…";
-      statusEl.dataset.tone = "info";
-    }
+    const boundEp = getBoundEndpoint(providerId);
+    const card = els.branchGrid.querySelector(`[data-branch-card="${providerId}"]`);
+    const statusEl = card.querySelector("[data-branch-poll-status]");
+    card.disabled = true;
+    if (triggerBtn) triggerBtn.textContent = "Polling…";
+    statusEl.textContent = "Checking available models…";
+    statusEl.dataset.tone = "info";
 
     try {
       const res = await pollImageModels(
@@ -372,49 +367,29 @@ export function createSettingsConnectionsController({
       renderBranchBindingsGrid();
       onModelsOrRoutingChanged();
 
-      const freshStatus = els.branchGrid?.querySelector(
-        `[data-branch-poll-status="${providerId}"]`
-      );
-      const count = Array.isArray(res?.models) ? res.models.length : 0;
-      const summary = res?.warning
-        ? `${count} models loaded — ${res.warning}`
-        : `Discovered ${count} models from ${res?.resolvedUrl || "endpoint"}.`;
-      if (freshStatus) {
-        freshStatus.textContent = summary;
-        freshStatus.dataset.tone = res?.warning ? "warning" : "success";
-      }
-      showToast(
-        `Polled ${count} ${PROVIDERS[providerId]?.name} models.`,
-        { tone: res?.warning ? "warning" : "info" }
-      );
+      const count = res?.models?.length || 0;
+      statusEl.textContent = res?.warning || (count ? `${count} models found.` : "No models found. Enter a model ID manually.");
+      statusEl.dataset.tone = res?.warning || !count ? "warning" : "success";
     } catch (err) {
-      if (statusEl) {
-        statusEl.textContent = err.message || "Model polling failed.";
-        statusEl.dataset.tone = "error";
-      }
-      showToast(err.message || "Model polling failed.", { tone: "error" });
+      statusEl.textContent = err.message || "Model polling failed.";
+      statusEl.dataset.tone = "error";
     } finally {
-      if (triggerBtn && document.contains(triggerBtn)) {
-        triggerBtn.disabled = false;
-        triggerBtn.textContent = "Poll Models";
-      }
+      card.disabled = false;
+      if (triggerBtn) triggerBtn.textContent = "Poll models";
     }
   }
 
   async function mutateBranchManualModels(providerId, updater) {
-    const boundId = state.branchBindings?.[providerId] || "direct";
-    const boundEp =
-      boundId !== "direct"
-        ? state.savedEndpoints.find(
-            (e) => e.id === boundId && e.protocolFamily === providerId
-          )
-        : null;
-
-    const currentList = boundEp
-      ? [...(boundEp.manualModels || [])]
-      : [...(state.directModels?.[providerId]?.manualModels || [])];
-
+    const card = els.branchGrid.querySelector(`[data-branch-card="${providerId}"]`);
+    const boundEp = getBoundEndpoint(providerId);
+    const source = boundEp || state.directModels?.[providerId];
+    const currentList = source?.manualModels || [];
     const nextList = updater(currentList);
+    if (nextList === currentList) {
+      showToast("That model is already saved.", { tone: "info" });
+      return;
+    }
+    card.disabled = true;
     try {
       if (boundEp) {
         const res = await patchEndpointModels(boundEp.id, {
@@ -431,12 +406,17 @@ export function createSettingsConnectionsController({
           state.directModels = res.directModels;
         }
       }
+      if (nextList.length > currentList.length) {
+        card.querySelector("[data-branch-manual-input]").value = "";
+      }
       renderBranchBindingsGrid();
       onModelsOrRoutingChanged();
     } catch (err) {
       showToast(err.message || "Failed to update manual models.", {
         tone: "error",
       });
+    } finally {
+      card.disabled = false;
     }
   }
 
@@ -461,21 +441,11 @@ export function createSettingsConnectionsController({
     const preset = getLlmProviderPreset(presetId);
     const isCustom = presetId === "custom";
 
-    // Strictly show ONLY custom dropdowns when Custom is selected;
-    // otherwise show ONLY the endpoint-specific routing toggles for the selected preset!
-    if (els.llmCustomRoutingWrap) {
-      els.llmCustomRoutingWrap.hidden = !isCustom;
-      if (isCustom) els.llmCustomRoutingWrap.removeAttribute("hidden");
-      else els.llmCustomRoutingWrap.setAttribute("hidden", "");
-    }
-
-    const toggles = preset?.routingToggles || [];
+    const toggles = preset.routingToggles;
     const showPresetToggles = !isCustom && toggles.length > 0;
-    if (els.llmPresetTogglesWrap) {
-      els.llmPresetTogglesWrap.hidden = !showPresetToggles;
-      if (showPresetToggles) els.llmPresetTogglesWrap.removeAttribute("hidden");
-      else els.llmPresetTogglesWrap.setAttribute("hidden", "");
-    }
+    els.llmCustomRoutingWrap.hidden = !isCustom;
+    els.llmPresetTogglesWrap.hidden = !showPresetToggles;
+    els.llmPresetTogglesWrap.querySelector("summary").textContent = `${preset.name} routing options`;
 
     if (els.llmPresetTogglesList) {
       if (!showPresetToggles) {
@@ -517,186 +487,100 @@ export function createSettingsConnectionsController({
     return out;
   }
 
-  function renderLlmPolledAndManualModels() {
-    if (els.llmPolledSelect) {
-      const count = draftLlmPolledModels.length;
-      const curModel = els.llmModelInput?.value.trim() || "";
-      if (count === 0) {
-        els.llmPolledSelect.innerHTML = `<option value="">Click "Poll Models" to discover models…</option>`;
-        els.llmPolledSelect.disabled = true;
-      } else {
-        els.llmPolledSelect.disabled = false;
-        els.llmPolledSelect.innerHTML = [
-          `<option value="">Select from ${count} polled models…</option>`,
-          ...draftLlmPolledModels.map((m) => {
-            const sel = m.id === curModel ? " selected" : "";
-            return `<option value="${escapeHtml(m.id)}"${sel}>${escapeHtml(
-              m.label || m.id
-            )}</option>`;
-          }),
-        ].join("");
-      }
-    }
+  function syncLlmModelSelection() {
+    const model = els.llmModelInput.value.trim();
+    els.llmPolledSelect.value = model;
+    if (els.llmPolledSelect.selectedIndex < 0) els.llmPolledSelect.selectedIndex = 0;
+    const pinned = draftLlmManualModels.includes(model);
+    els.llmAddManualBtn.disabled = pinned || !model;
+    els.llmAddManualBtn.textContent = pinned ? "Pinned" : "Pin";
+  }
 
-    if (els.llmManualChips) {
-      if (draftLlmManualModels.length === 0) {
-        els.llmManualChips.innerHTML = `<span class="micro-field-label">Manual model presets appear here for 1-click switching.</span>`;
-      } else {
-        els.llmManualChips.innerHTML = draftLlmManualModels
-          .map(
-            (mid) => `<span class="model-id-chip">
-              <button type="button" class="model-id-chip-use" data-llm-use-manual="${escapeHtml(
-                mid
-              )}">${escapeHtml(mid)}</button>
-              <button type="button" class="model-id-chip-rm" data-llm-rm-manual="${escapeHtml(
-                mid
-              )}" aria-label="Remove manual LLM model ${escapeHtml(mid)}">×</button>
-            </span>`
-          )
-          .join("");
-      }
-    }
+  function renderLlmPolledAndManualModels() {
+    els.llmPolledField.hidden = !draftLlmPolledModels.length;
+    els.llmPolledSelect.disabled = !draftLlmPolledModels.length;
+    els.llmPolledSelect.innerHTML = modelOptions(draftLlmPolledModels);
+    els.llmManualChips.innerHTML = modelChips(draftLlmManualModels);
+    syncLlmModelSelection();
+  }
+
+  function updateLlmKeyField(preset) {
+    const removing = els.llmClearKey.checked;
+    const saved = !els.llmClearKeyWrap.hidden;
+    els.llmKeyNote.textContent = removing ? "Will be removed" : saved
+      ? "Leave blank to keep" : preset.requiresKey ? "" : "Optional";
+    els.llmApiKey.disabled = removing;
+    els.llmToggleKeyVis.disabled = removing;
+    els.llmApiKey.placeholder = removing ? "" : saved ? "Replace saved key" :
+      preset.requiresKey ? preset.keyPlaceholder : "API key or token";
+    els.llmApiKey.type = "password";
+    els.llmToggleKeyVis.textContent = "Show";
+  }
+
+  function invalidateLlmTest() {
+    editorRevision++;
+    els.llmTestResult.textContent = "";
   }
 
   function resetLlmEditor(presetId = "openai") {
-    editingLlmId = "";
-    const preset = getLlmProviderPreset(presetId);
-    draftLlmPolledModels = [];
-    draftLlmManualModels = [];
-    draftLlmRoutingOptions = {};
-    for (const t of preset.routingToggles || []) {
-      draftLlmRoutingOptions[t.key] = Boolean(t.defaultValue);
-    }
-
-    if (els.llmFormTitle) els.llmFormTitle.textContent = "Add LLM Prompt Composer Connection";
-    if (els.llmName) els.llmName.value = "";
-    if (els.llmPreset) els.llmPreset.value = preset.id;
-    if (els.llmBaseUrl) els.llmBaseUrl.value = preset.defaultBaseUrl || "";
-    lastAutoFilledBaseUrl = preset.defaultBaseUrl || "";
-    if (els.llmApiKey) {
-      els.llmApiKey.value = "";
-      els.llmApiKey.type = "password";
-      els.llmApiKey.placeholder = preset.keyPlaceholder || "API Key";
-    }
-    if (els.llmClearKeyWrap) els.llmClearKeyWrap.hidden = true;
-    if (els.llmClearKey) els.llmClearKey.checked = false;
-    if (els.llmCustomProtocol) els.llmCustomProtocol.value = "openai-chat";
-    if (els.llmCustomAuthScheme) els.llmCustomAuthScheme.value = preset.defaultAuthScheme || "bearer";
-    if (els.llmModelInput) els.llmModelInput.value = preset.defaultModel || "";
-    lastAutoFilledModel = preset.defaultModel || "";
-    if (els.llmTemp) els.llmTemp.value = "0.4";
-    if (els.llmMaxTokens) els.llmMaxTokens.value = "2048";
-    if (els.llmPollStatus) els.llmPollStatus.textContent = "";
-    if (els.llmTestResult) els.llmTestResult.textContent = "";
-    if (els.llmSaveBtn) els.llmSaveBtn.textContent = "Seal & Save LLM Connection";
-
-    renderLlmConditionalRoutingSection(preset.id, draftLlmRoutingOptions);
-    renderLlmPolledAndManualModels();
+    loadLlmConnectionIntoEditor(null, presetId);
   }
 
-  function loadLlmConnectionIntoEditor(conn) {
-    if (!conn) return;
-    editingLlmId = conn.id;
-    const preset = getLlmProviderPreset(conn.providerPreset);
-    draftLlmPolledModels = Array.isArray(conn.polledModels) ? [...conn.polledModels] : [];
-    draftLlmManualModels = Array.isArray(conn.manualModels) ? [...conn.manualModels] : [];
-    draftLlmRoutingOptions = { ...(conn.routingOptions || {}) };
-
-    if (els.llmFormTitle) {
-      els.llmFormTitle.textContent = `Editing LLM Connection: ${conn.name}`;
-    }
-    if (els.llmName) els.llmName.value = conn.name || "";
-    if (els.llmPreset) els.llmPreset.value = conn.providerPreset || "custom";
-    if (els.llmBaseUrl) els.llmBaseUrl.value = conn.baseUrl || "";
-    lastAutoFilledBaseUrl = "";
-    if (els.llmApiKey) {
-      els.llmApiKey.value = "";
-      els.llmApiKey.type = "password";
-      els.llmApiKey.placeholder = conn.hasKey
-        ? `Saved (${conn.maskedKey}) — leave blank to keep`
-        : preset.keyPlaceholder || "Enter API key";
-    }
-    if (els.llmClearKeyWrap) {
-      els.llmClearKeyWrap.hidden = !conn.hasKey;
-      if (conn.hasKey) els.llmClearKeyWrap.removeAttribute("hidden");
-      else els.llmClearKeyWrap.setAttribute("hidden", "");
-    }
-    if (els.llmClearKey) els.llmClearKey.checked = false;
-    if (els.llmCustomProtocol) els.llmCustomProtocol.value = conn.customProtocol || "openai-chat";
-    if (els.llmCustomAuthScheme) els.llmCustomAuthScheme.value = conn.authScheme || preset.defaultAuthScheme;
-    if (els.llmModelInput) els.llmModelInput.value = conn.selectedModel || "";
-    lastAutoFilledModel = "";
-    if (els.llmTemp) els.llmTemp.value = String(conn.temperature ?? 0.4);
-    if (els.llmMaxTokens) els.llmMaxTokens.value = String(conn.maxTokens ?? 2048);
-    if (els.llmPollStatus) {
-      els.llmPollStatus.textContent = conn.polledModelsAt
-        ? `${draftLlmPolledModels.length} cached models (polled ${formatShortTime(
-            conn.polledModelsAt
-          )})`
-        : "";
-    }
-    if (els.llmTestResult) els.llmTestResult.textContent = "";
-    if (els.llmSaveBtn) els.llmSaveBtn.textContent = "Update LLM Connection";
-
-    renderLlmConditionalRoutingSection(conn.providerPreset, draftLlmRoutingOptions);
+  function loadLlmConnectionIntoEditor(conn, presetId = conn.providerPreset) {
+    invalidateLlmTest();
+    pollRevision++;
+    editingLlmId = conn?.id || "";
+    const preset = getLlmProviderPreset(presetId);
+    draftLlmPolledModels = conn?.polledModels || [];
+    draftLlmPolledAt = conn?.polledModelsAt || null;
+    draftLlmManualModels = conn ? [...conn.manualModels] : [];
+    els.llmFormTitle.textContent = conn ? `Editing ${conn.name}` : "New connection";
+    els.llmResetBtn.textContent = conn ? "Cancel edit" : "Reset";
+    els.llmSaveBtn.textContent = conn ? "Save changes" : "Save & activate";
+    els.llmName.value = conn?.name || "";
+    els.llmPreset.value = preset.id;
+    els.llmBaseUrl.value = conn?.baseUrl || preset.defaultBaseUrl;
+    lastAutoFilledBaseUrl = conn ? "" : preset.defaultBaseUrl;
+    els.llmApiKey.value = "";
+    els.llmClearKeyWrap.hidden = !conn?.hasKey;
+    els.llmClearKey.checked = false;
+    updateLlmKeyField(preset);
+    els.llmCustomProtocol.value = conn?.customProtocol || "openai-chat";
+    els.llmCustomAuthScheme.value = conn?.authScheme || preset.defaultAuthScheme;
+    els.llmModelInput.value = conn?.selectedModel || preset.defaultModel;
+    lastAutoFilledModel = conn ? "" : preset.defaultModel;
+    els.llmTemp.value = String(conn?.temperature ?? 0.4);
+    els.llmMaxTokens.value = String(conn?.maxTokens ?? 2048);
+    els.llmPollStatus.dataset.tone = "info";
+    els.llmPollStatus.textContent = draftLlmPolledAt
+      ? `Last polled at ${formatShortTime(draftLlmPolledAt)}.` : "";
+    renderLlmConditionalRoutingSection(preset.id, conn?.routingOptions);
     renderLlmPolledAndManualModels();
   }
 
   function renderLlmConnectionsList() {
     if (!els.llmList) return;
-    const list = state.llmConnections || [];
-    const activeId = state.activeLlmConnectionId || "";
-
-    if (list.length === 0) {
-      els.llmList.innerHTML = `<span class="micro-field-label">No LLM Prompt Composer connections configured yet. Add OpenAI, Gemini, Claude, OpenRouter, DeepSeek, Ollama, or a Custom endpoint below.</span>`;
-      return;
-    }
-
-    els.llmList.innerHTML = list
-      .map((conn) => {
-        const isAct = conn.id === activeId;
-        const preset = getLlmProviderPreset(conn.providerPreset);
-        const routeBadge =
-          conn.providerPreset === "custom"
-            ? conn.customProtocol
-            : Object.entries(conn.routingOptions || {})
-                .filter(([, v]) => v === true)
-                .map(([k]) => k)
-                .slice(0, 2)
-                .join(", ") || "standard";
-
-        return `<div class="vault-ep-item${isAct ? " is-active" : ""}">
-          <div>
-            <strong>${escapeHtml(conn.name)}</strong>
-            <span class="quota-source-pill is-verified">${escapeHtml(preset.name)}</span>
-            ${
-              conn.selectedModel
-                ? `<span class="quota-source-pill mono">${escapeHtml(conn.selectedModel)}</span>`
-                : ""
-            }
-            <div class="vault-ep-meta">${escapeHtml(conn.baseUrl)} · Route: ${escapeHtml(
-          routeBadge
-        )} · Key: ${escapeHtml(conn.hasKey ? conn.maskedKey : "None")}</div>
-          </div>
-          <div class="vault-ep-actions">
-            <button type="button" class="mini-btn${
-              isAct ? " is-accent-btn" : ""
-            }" data-llm-activate="${escapeHtml(conn.id)}">${
-          isAct ? "Active" : "Set Active"
-        }</button>
-            <button type="button" class="mini-btn" data-llm-edit="${escapeHtml(
-              conn.id
-            )}">Edit</button>
-            <button type="button" class="mini-btn" data-llm-quick-test="${escapeHtml(
-              conn.id
-            )}">Test</button>
-            <button type="button" class="mini-btn mini-btn--danger" data-llm-delete="${escapeHtml(
-              conn.id
-            )}">Delete</button>
-          </div>
-        </div>`;
-      })
-      .join("");
+    els.llmList.innerHTML = state.llmConnections.map((conn) => {
+      const active = conn.id === state.activeLlmConnectionId;
+      const id = escapeHtml(conn.id);
+      const preset = getLlmProviderPreset(conn.providerPreset);
+      const provider = conn.providerPreset === "custom" ? conn.customProtocol : preset.name;
+      return `<div class="vault-ep-item${active ? " is-active" : ""}" role="group" aria-label="${escapeHtml(conn.name)}">
+        <div>
+          <strong>${escapeHtml(conn.name)}</strong> · ${escapeHtml(provider)}
+          ${conn.selectedModel ? ` · <code>${escapeHtml(conn.selectedModel)}</code>` : ""}
+          <div class="vault-ep-meta">${escapeHtml(conn.baseUrl)} · ${conn.hasKey ? `Key: ${escapeHtml(conn.maskedKey)}` : "No key"}</div>
+        </div>
+        <div class="vault-ep-actions">
+          ${active ? `<span class="branch-current">Active</span>` :
+            `<button type="button" class="mini-btn" data-llm-activate="${id}">Set active</button>`}
+          <button type="button" class="mini-btn" data-llm-edit="${id}">Edit</button>
+          <button type="button" class="mini-btn" data-llm-quick-test="${id}">Test</button>
+          <button type="button" class="mini-btn mini-btn--danger" data-llm-delete="${id}">Delete</button>
+        </div>
+        <div class="poll-status-line" aria-live="polite"></div>
+      </div>`;
+    }).join("");
   }
 
   function handlePresetDropdownChange() {
@@ -718,18 +602,10 @@ export function createSettingsConnectionsController({
         lastAutoFilledModel = preset.defaultModel || "";
       }
     }
-    if (els.llmApiKey && !editingLlmId) {
-      els.llmApiKey.placeholder = preset.keyPlaceholder || "API key";
-    }
-    if (els.llmCustomAuthScheme && presetId !== "custom") {
-      els.llmCustomAuthScheme.value = preset.defaultAuthScheme || "bearer";
-    }
-
-    draftLlmRoutingOptions = {};
-    for (const t of preset.routingToggles || []) {
-      draftLlmRoutingOptions[t.key] = Boolean(t.defaultValue);
-    }
-    renderLlmConditionalRoutingSection(presetId, draftLlmRoutingOptions);
+    updateLlmKeyField(preset);
+    if (presetId !== "custom") els.llmCustomAuthScheme.value = preset.defaultAuthScheme;
+    renderLlmConditionalRoutingSection(presetId);
+    syncLlmModelSelection();
   }
 
   function buildDraftLlmPayload() {
@@ -755,140 +631,118 @@ export function createSettingsConnectionsController({
       routingOptions,
       selectedModel,
       polledModels: draftLlmPolledModels,
+      polledModelsAt: draftLlmPolledAt,
       manualModels: draftLlmManualModels,
       temperature: Number(els.llmTemp?.value ?? 0.4),
       maxTokens: Number(els.llmMaxTokens?.value ?? 2048),
-      apiKey: els.llmApiKey?.value.trim() || undefined,
+      apiKey: els.llmClearKey.checked ? undefined : els.llmApiKey.value.trim() || undefined,
       clearKey: Boolean(els.llmClearKey?.checked),
     };
   }
 
   async function handlePollLlmModelsClick() {
     const payload = buildDraftLlmPayload();
+    const revision = pollRevision;
     if (!payload.baseUrl) {
-      showToast("Enter the LLM Endpoint Base URL before polling models.", {
-        tone: "warning",
-      });
-      els.llmBaseUrl?.focus();
+      showToast("Enter a base URL to poll models.", { tone: "warning" });
+      els.llmBaseUrl.focus();
       return;
     }
-
-    if (els.llmPollBtn) {
-      els.llmPollBtn.disabled = true;
-      els.llmPollBtn.textContent = "Polling…";
-    }
-    if (els.llmPollStatus) {
-      els.llmPollStatus.textContent = "Polling models from LLM endpoint…";
-      els.llmPollStatus.dataset.tone = "info";
-    }
-
+    const connectionId = payload.clearKey ? undefined : payload.id;
+    els.llmPollBtn.disabled = true;
+    els.llmPollBtn.textContent = "Polling…";
+    els.llmSaveBtn.disabled = true;
+    const status = els.llmPollStatus;
+    status.textContent = "Checking available models…";
+    status.dataset.tone = "info";
     try {
       const res = await pollLlmModels({
-        connectionId: editingLlmId || undefined,
+        connectionId,
         providerPreset: payload.providerPreset,
         baseUrl: payload.baseUrl,
         authScheme: payload.authScheme,
         customProtocol: payload.customProtocol,
         routingOptions: payload.routingOptions,
         apiKey: payload.apiKey,
-        persist: Boolean(editingLlmId),
+        persist: Boolean(connectionId),
       });
-
-      draftLlmPolledModels = Array.isArray(res?.models) ? res.models : [];
-      if (Array.isArray(res?.connections)) {
-        state.llmConnections = res.connections;
-      }
-      if (
-        els.llmModelInput &&
-        !els.llmModelInput.value.trim() &&
-        draftLlmPolledModels.length > 0
-      ) {
+      if (connectionId) state.llmConnections = res.connections;
+      if (revision !== pollRevision) return;
+      draftLlmPolledModels = res.models;
+      draftLlmPolledAt = res.polledAt;
+      const count = draftLlmPolledModels.length;
+      if (count && !els.llmModelInput.value.trim()) {
         els.llmModelInput.value = draftLlmPolledModels[0].id;
+        invalidateLlmTest();
       }
       renderLlmPolledAndManualModels();
-      renderLlmConnectionsList();
-
-      if (els.llmPollStatus) {
-        els.llmPollStatus.textContent = res?.warning
-          ? `${draftLlmPolledModels.length} models — ${res.warning}`
-          : `Discovered ${draftLlmPolledModels.length} models from ${res?.resolvedUrl || "endpoint"}.`;
-        els.llmPollStatus.dataset.tone = res?.warning ? "warning" : "success";
-      }
-      showToast(
-        `Discovered ${draftLlmPolledModels.length} LLM models.`,
-        { tone: "info" }
-      );
+      status.textContent = res.warning || (count
+        ? (connectionId ? "Updated the saved model list." : "Save the connection to keep this list.")
+        : "No models found. Enter a model ID manually.");
+      status.dataset.tone = res.warning || !count ? "warning" : "success";
     } catch (err) {
-      if (els.llmPollStatus) {
-        els.llmPollStatus.textContent = err.message || "Failed to poll LLM models.";
-        els.llmPollStatus.dataset.tone = "error";
-      }
-      showToast(err.message || "Failed to poll LLM models.", { tone: "error" });
+      if (revision !== pollRevision) return;
+      status.textContent = err.message || "Failed to poll models.";
+      status.dataset.tone = "error";
     } finally {
-      if (els.llmPollBtn) {
-        els.llmPollBtn.disabled = false;
-        els.llmPollBtn.textContent = "Poll Models";
-      }
+      els.llmPollBtn.disabled = false;
+      els.llmPollBtn.textContent = "Poll models";
+      els.llmSaveBtn.disabled = false;
     }
   }
 
-  async function handleTestLlmClick(overrideConnectionId = "") {
-    const payload = overrideConnectionId
-      ? { connectionId: overrideConnectionId }
-      : {
-          ...buildDraftLlmPayload(),
-          connectionId: editingLlmId || undefined,
-        };
-
-    if (!overrideConnectionId && !payload.baseUrl) {
-      showToast("Enter the LLM Endpoint Base URL before testing.", {
-        tone: "warning",
-      });
-      return;
+  async function handleTestLlmClick(quickTestBtn) {
+    const revision = editorRevision;
+    const button = quickTestBtn || els.llmTestBtn;
+    const status = quickTestBtn
+      ? button.closest(".vault-ep-item").querySelector(".poll-status-line")
+      : els.llmTestResult;
+    const payload = quickTestBtn
+      ? { connectionId: quickTestBtn.dataset.llmQuickTest }
+      : buildDraftLlmPayload();
+    if (!quickTestBtn) {
+      if (!payload.baseUrl) {
+        showToast("Enter a base URL to test the connection.", { tone: "warning" });
+        els.llmBaseUrl.focus();
+        return;
+      }
+      if (!payload.clearKey) payload.connectionId = payload.id;
     }
-
-    if (els.llmTestBtn) els.llmTestBtn.disabled = true;
-    if (els.llmTestResult) {
-      els.llmTestResult.textContent = "Testing live LLM handshake…";
-      els.llmTestResult.dataset.tone = "info";
-    }
-
+    button.disabled = true;
+    status.textContent = "Testing connection…";
+    status.dataset.tone = "info";
     try {
       const res = await testLlmConnectionApi(payload);
-      const msg = `Connected (${res.protocol}, ${res.elapsedMs}ms) · Model: ${res.model} · Reply: "${res.replyPreview}"`;
-      if (els.llmTestResult) {
-        els.llmTestResult.textContent = msg;
-        els.llmTestResult.dataset.tone = "success";
-      }
-      showToast(`LLM Connection OK (${res.elapsedMs}ms)`, { tone: "info" });
+      if (!quickTestBtn && revision !== editorRevision) return;
+      status.textContent = `Connected in ${res.elapsedMs} ms · ${res.protocol} · ${res.model} · “${res.replyPreview}”`;
+      status.dataset.tone = "success";
     } catch (err) {
-      const msg = err.hint ? `${err.message} (${err.hint})` : err.message || "LLM connection test failed.";
-      if (els.llmTestResult) {
-        els.llmTestResult.textContent = msg;
-        els.llmTestResult.dataset.tone = "error";
-      }
-      showToast(err.message || "LLM connection test failed.", { tone: "error" });
+      if (!quickTestBtn && revision !== editorRevision) return;
+      status.textContent = err.hint ? `${err.message} (${err.hint})` : err.message || "Connection test failed.";
+      status.dataset.tone = "error";
     } finally {
-      if (els.llmTestBtn) els.llmTestBtn.disabled = false;
+      button.disabled = false;
     }
   }
 
   async function handleSaveLlmClick() {
     const payload = buildDraftLlmPayload();
     if (!payload.name) {
-      showToast("Enter a name for the LLM connection (e.g. Claude Sonnet Composer).", {
+      showToast("Enter a connection name.", {
         tone: "warning",
       });
       els.llmName?.focus();
       return;
     }
     if (!payload.baseUrl) {
-      showToast("Enter the LLM Endpoint Base URL.", { tone: "warning" });
+      showToast("Enter a base URL.", { tone: "warning" });
       els.llmBaseUrl?.focus();
       return;
     }
 
-    if (els.llmSaveBtn) els.llmSaveBtn.disabled = true;
+    els.llmEditor.inert = true;
+    els.llmList.inert = true;
+    els.llmSaveBtn.textContent = "Saving…";
     try {
       const res = await saveLlmConnection({
         ...payload,
@@ -904,23 +758,30 @@ export function createSettingsConnectionsController({
       resetLlmEditor(payload.providerPreset);
       onModelsOrRoutingChanged();
       showToast(
-        `Sealed LLM connection "${res?.connection?.name || payload.name}" in Server AES-256-GCM Vault.`,
+        `Saved connection “${res.connection.name}”.`,
         { tone: "info" }
       );
     } catch (err) {
-      showToast(err.message || "Failed to save LLM connection.", { tone: "error" });
+      els.llmSaveBtn.textContent = editingLlmId ? "Save changes" : "Save & activate";
+      showToast(err.message || "Failed to save the connection.", { tone: "error" });
     } finally {
-      if (els.llmSaveBtn) els.llmSaveBtn.disabled = false;
+      els.llmEditor.inert = false;
+      els.llmList.inert = false;
     }
   }
 
   function bindEvents() {
-    // Tab switching
-    els.tabBar?.addEventListener("click", (e) => {
-      const tab = e.target.closest("[data-settings-tab]");
-      if (!tab) return;
-      activateTab(tab.dataset.settingsTab);
-    });
+    bindSettingsTabs();
+    // The connection editors save independently of the surrounding settings form.
+    for (const [editor, save] of [[els.vaultEditor, els.vaultSaveBtn], [els.llmEditor, els.llmSaveBtn]]) {
+      editor.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing || !event.target.matches("input:not([type=checkbox])")) return;
+        event.preventDefault();
+        if (event.repeat) return;
+        if (event.target === els.llmModelInput) els.llmAddManualBtn.click();
+        else save.click();
+      });
+    }
 
     // Branch auto-binding grid events
     els.branchGrid?.addEventListener("change", (e) => {
@@ -933,9 +794,7 @@ export function createSettingsConnectionsController({
       if (polledSel && polledSel.value) {
         const providerId = polledSel.dataset.branchPolledSelect;
         const modelId = polledSel.value;
-        selectModel(modelId, providerId);
-        onModelsOrRoutingChanged();
-        showToast(`Selected polled model "${modelId}".`, { tone: "info" });
+        useBranchModel(providerId, modelId);
       }
     });
 
@@ -960,7 +819,6 @@ export function createSettingsConnectionsController({
           input?.focus();
           return;
         }
-        if (input) input.value = "";
         mutateBranchManualModels(providerId, (list) =>
           list.includes(val) ? list : [...list, val]
         );
@@ -979,9 +837,7 @@ export function createSettingsConnectionsController({
       if (useManualBtn) {
         const providerId = useManualBtn.dataset.branchUseModel;
         const modelId = useManualBtn.dataset.modelId;
-        selectModel(modelId, providerId);
-        onModelsOrRoutingChanged();
-        showToast(`Selected manual model "${modelId}".`, { tone: "info" });
+        useBranchModel(providerId, modelId);
       }
     });
 
@@ -1002,15 +858,17 @@ export function createSettingsConnectionsController({
       const actBtn = e.target.closest("[data-llm-activate]");
       if (actBtn) {
         const id = actBtn.dataset.llmActivate;
+        actBtn.disabled = true;
         try {
           const res = await setActiveLlmConnection(id);
           state.activeLlmConnectionId = res?.activeLlmConnectionId || id;
           renderLlmConnectionsList();
           onModelsOrRoutingChanged();
-          showToast("Updated active LLM Prompt Composer connection.", {
+          showToast("Composer connection updated.", {
             tone: "info",
           });
         } catch (err) {
+          actBtn.disabled = false;
           showToast(err.message || "Failed to activate LLM connection.", {
             tone: "error",
           });
@@ -1020,12 +878,16 @@ export function createSettingsConnectionsController({
       const editBtn = e.target.closest("[data-llm-edit]");
       if (editBtn) {
         const conn = state.llmConnections.find((c) => c.id === editBtn.dataset.llmEdit);
-        if (conn) loadLlmConnectionIntoEditor(conn);
+        if (conn) {
+          loadLlmConnectionIntoEditor(conn);
+          els.llmName.focus({ preventScroll: true });
+          els.llmEditor.scrollIntoView({ block: "start" });
+        }
         return;
       }
       const testBtn = e.target.closest("[data-llm-quick-test]");
       if (testBtn) {
-        handleTestLlmClick(testBtn.dataset.llmQuickTest);
+        handleTestLlmClick(testBtn);
         return;
       }
       const delBtn = e.target.closest("[data-llm-delete]");
@@ -1058,6 +920,24 @@ export function createSettingsConnectionsController({
     });
 
     // LLM Editor events
+    els.llmEditor.addEventListener("input", (event) => {
+      invalidateLlmTest();
+      const field = event.target;
+      if (field === els.llmPreset || field === els.llmBaseUrl || field === els.llmApiKey ||
+          field === els.llmClearKey || field === els.llmCustomProtocol ||
+          field === els.llmCustomAuthScheme || field.hasAttribute("data-llm-routing-toggle")) {
+        pollRevision++;
+        els.llmPollStatus.textContent = "";
+        if (draftLlmPolledModels.length) {
+          draftLlmPolledModels = [];
+          draftLlmPolledAt = null;
+          renderLlmPolledAndManualModels();
+        }
+      }
+    });
+    els.llmClearKey.addEventListener("change", () => {
+      updateLlmKeyField(getLlmProviderPreset(els.llmPreset.value));
+    });
     els.llmPreset?.addEventListener("change", handlePresetDropdownChange);
     els.llmToggleKeyVis?.addEventListener("click", () => {
       if (!els.llmApiKey) return;
@@ -1068,10 +948,10 @@ export function createSettingsConnectionsController({
       }
     });
     els.llmPollBtn?.addEventListener("click", handlePollLlmModelsClick);
-    els.llmPolledSelect?.addEventListener("change", () => {
-      if (els.llmPolledSelect.value && els.llmModelInput) {
-        els.llmModelInput.value = els.llmPolledSelect.value;
-      }
+    els.llmModelInput.addEventListener("input", syncLlmModelSelection);
+    els.llmPolledSelect.addEventListener("change", () => {
+      if (els.llmPolledSelect.value) els.llmModelInput.value = els.llmPolledSelect.value;
+      syncLlmModelSelection();
     });
     els.llmAddManualBtn?.addEventListener("click", () => {
       const val = els.llmModelInput?.value.trim() || "";
@@ -1084,13 +964,16 @@ export function createSettingsConnectionsController({
       }
       if (!draftLlmManualModels.includes(val)) {
         draftLlmManualModels.push(val);
-        renderLlmPolledAndManualModels();
+        els.llmManualChips.innerHTML = modelChips(draftLlmManualModels);
+        syncLlmModelSelection();
       }
     });
     els.llmManualChips?.addEventListener("click", (e) => {
       const useBtn = e.target.closest("[data-llm-use-manual]");
       if (useBtn && els.llmModelInput) {
         els.llmModelInput.value = useBtn.dataset.llmUseManual;
+        invalidateLlmTest();
+        syncLlmModelSelection();
         return;
       }
       const rmBtn = e.target.closest("[data-llm-rm-manual]");
@@ -1098,10 +981,11 @@ export function createSettingsConnectionsController({
         draftLlmManualModels = draftLlmManualModels.filter(
           (m) => m !== rmBtn.dataset.llmRmManual
         );
-        renderLlmPolledAndManualModels();
+        rmBtn.closest(".model-id-chip").remove();
+        syncLlmModelSelection();
       }
     });
-    els.llmTestBtn?.addEventListener("click", () => handleTestLlmClick(""));
+    els.llmTestBtn?.addEventListener("click", () => handleTestLlmClick());
     els.llmSaveBtn?.addEventListener("click", handleSaveLlmClick);
     els.llmResetBtn?.addEventListener("click", () => resetLlmEditor());
   }
