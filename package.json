@@ -1,7 +1,7 @@
 {
   "name": "ai-image-studio",
-  "version": "1.1.0",
-  "description": "Multi-provider AI Image Generation Studio & API Router for Google Gemini (Nano Banana), OpenAI (GPT-Image & Responses API), and NovelAI (Diffusion V5 & V4.5)",
+  "version": "1.2.0",
+  "description": "Self-hosted Bun AI Image Studio and multi-provider API router for Gemini, OpenAI, and NovelAI with an LLM Prompt Composer, Tag Wiki, metadata import, and AES-256-GCM key vault",
   "type": "module",
   "scripts": {
     "start": "bun server/index.js",

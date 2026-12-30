@@ -8,6 +8,7 @@ COPY package.json ./
 COPY shared ./shared
 COPY server ./server
 COPY public ./public
+COPY docs/prompt-guides ./docs/prompt-guides
 COPY tests ./tests
 
 RUN bun test
@@ -22,6 +23,7 @@ COPY --from=verify --chown=bun:bun /usr/src/app/package.json ./package.json
 COPY --from=verify --chown=bun:bun /usr/src/app/shared ./shared
 COPY --from=verify --chown=bun:bun /usr/src/app/server ./server
 COPY --from=verify --chown=bun:bun /usr/src/app/public ./public
+COPY --from=verify --chown=bun:bun /usr/src/app/docs/prompt-guides ./docs/prompt-guides
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

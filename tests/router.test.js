@@ -65,6 +65,38 @@ describe("AI Image Studio Backend Router & Persistence", () => {
           );
         }
 
+        // Simulate HTTP 415 JSON rejection on /images/edits to verify multipart retry
+        if (
+          url.pathname.endsWith("/images/edits") &&
+          contentType.includes("application/json") &&
+          promptStr.includes("TRIGGER_415_MULTIPART")
+        ) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                type: "invalid_request_error",
+                code: "unsupported_media_type",
+                message: "This gateway only accepts multipart/form-data for /images/edits.",
+              },
+            }),
+            { status: 415, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        // Simulate HTTP 429 quota exhaustion trigger
+        if (promptStr.includes("TRIGGER_429_QUOTA")) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                type: "insufficient_quota",
+                code: "credit_balance_exhausted",
+                message: "Your credit_balance_exhausted limit has been reached.",
+              },
+            }),
+            { status: 429, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
         // OpenAI /images/generations & /images/edits
         if (url.pathname.endsWith("/images/generations") || url.pathname.endsWith("/images/edits")) {
           const count = Number(parsedBody?.n) || 1;
@@ -886,5 +918,61 @@ describe("AI Image Studio Backend Router & Persistence", () => {
     expect(quotaJson.upstream.novelai.purchasedAnlas).toBe(320);
     expect(quotaJson.upstream.novelai.quotaPercentLeft).toBe(92.4);
     expect(quotaJson.upstream.novelai.v5Usage.percent).toBe(96);
+  });
+
+  test("Retries OpenAI /images/edits as multipart/form-data when a gateway returns HTTP 415", async () => {
+    capturedRequests.length = 0;
+    const res = await fetch(`${studioUrl}/api/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess_retry_415",
+        model: "gpt-image-2.6-sunburst",
+        prompt: "TRIGGER_415_MULTIPART color-grade evening street",
+        settings: { count: 1 },
+        referenceImages: [
+          {
+            name: "frame.png",
+            mimeType: "image/png",
+            dataUrl: `data:image/png;base64,${SAMPLE_PNG_B64}`,
+          },
+        ],
+        routing: {
+          mode: "custom",
+          customEndpoint: mockUrl,
+          openaiTransport: "images",
+          token: "sk-test-openai",
+        },
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect(capturedRequests.length).toBe(2);
+    expect(capturedRequests[0].pathname).toEndWith("/images/edits");
+    expect(capturedRequests[0].headers["content-type"]).toContain("application/json");
+    expect(capturedRequests[1].pathname).toEndWith("/images/edits");
+    expect(capturedRequests[1].headers["content-type"]).toContain("multipart/form-data");
+    expect(String(capturedRequests[1].body)).toContain("TRIGGER_415_MULTIPART");
+  });
+
+  test("Surfaces structured HTTP 429 rate_limited errors with quota remediation hint", async () => {
+    const res = await fetch(`${studioUrl}/api/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: "sess_quota_429",
+        model: "gpt-image-2.6-sunburst",
+        prompt: "TRIGGER_429_QUOTA skyline render",
+        settings: { count: 1 },
+        routing: {
+          mode: "custom",
+          customEndpoint: mockUrl,
+          token: "sk-test-openai",
+        },
+      }),
+    });
+    expect(res.status).toBe(429);
+    const errJson = await res.json();
+    expect(errJson.error.code).toBe("rate_limited");
+    expect(errJson.error.hint).toContain("exhausted");
   });
 });

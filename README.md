@@ -250,6 +250,7 @@ flowchart LR
 
 ```text
 .
+├── CHANGELOG.md                       # Release history and upgrade milestones
 ├── Dockerfile                         # Multi-stage oven/bun:1-slim build (runs bun test in verify stage)
 ├── docker-compose.yml                 # Loopback-bound service + named studio_data volume
 ├── package.json                       # Scripts: start, dev, test (zero external dependencies)
@@ -258,7 +259,6 @@ flowchart LR
 │   ├── UI_UX_DESIGN_SPEC.md           # Design tokens, responsive breakpoints, and interaction contracts
 │   ├── UPGRADE_DESIGN_AND_ARCHITECTURE.md # Master spec for Vault v2, stage pin overlay, metadata import & Prompt Composer
 │   ├── TAG_WIKI_CATALOG.md            # Human-readable Danbooru & Gelbooru tag wiki catalog (457 SFW entries)
-│   ├── HANDOFF.md                     # Upgrade completion handoff and verification summary
 │   ├── prompt-guides/novelai-v5/      # Bundled NovelAI V5 project instructions, UC presets, artist shortlist & positioning docs
 │   └── screenshots/                   # Frontend showcase screenshots embedded in README.md
 │       ├── 01-adaptive-dock-gemini.png
